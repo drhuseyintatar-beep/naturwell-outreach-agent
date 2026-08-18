@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+
+# Build and distribution
+dist/
+build/
+coverage/
+
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Database and runtime data
+data/
+*.db
+*.sqlite
+naturwell.db
+
+# Python cache and testing
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Scratch & logs
+scratch/
+scratch_*.txt
+*.log
+.smtp-test-output/
+.codex/
+.DS_Store
+Thumbs.db

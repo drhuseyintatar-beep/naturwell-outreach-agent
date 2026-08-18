@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Discovery Operator Control Center — Outreach Studio — Naturwell</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="brand-badge">
+          <div class="pulse-indicator"></div>
+          <span class="brand-title">NATURWELL</span>
+          <span class="brand-sub">CONTROL CENTER</span>
+        </div>
+        <div class="safety-pill">
+          <span class="safety-tag pass">TEST_MODE: ENFORCED</span>
+          <span class="safety-tag pass">HUMAN_APPROVAL: REQUIRED</span>
+          <span class="safety-tag info">SMTP_SEND: 0</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-refresh" class="btn btn-secondary" title="Refresh Dashboard">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+          Refresh
+        </button>
+        <button id="btn-open-new-campaign" class="btn btn-secondary">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          New Campaign
+        </button>
+        <button id="btn-open-new-run" class="btn btn-primary">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          New Discovery Run
+        </button>
+      </div>
+    </header>
+
+    <!-- Global Metric Bar -->
+    <section class="metrics-bar" id="global-metrics-bar">
+      <div class="metric-card">
+        <span class="metric-label">Total Runs</span>
+        <span class="metric-val" id="metric-total-runs">-</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Running</span>
+        <span class="metric-val text-warning" id="metric-running-runs">-</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Completed</span>
+        <span class="metric-val text-success" id="metric-completed-runs">-</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Qualified Prospects</span>
+        <span class="metric-val text-success" id="metric-qualified-cand">-</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Promoted Leads</span>
+        <span class="metric-val text-info" id="metric-promoted-leads">-</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Active Campaigns</span>
+        <span class="metric-val text-brand" id="metric-active-campaigns">-</span>
+      </div>
+      <div class="metric-card highlight">
+        <span class="metric-label">Drafts in Review</span>
+        <span class="metric-val text-accent" id="metric-drafts-review">-</span>
+      </div>
+    </section>
+
+    <!-- Tab Navigation -->
+    <nav class="tab-nav">
+      <button class="tab-btn active" data-tab="tab-overview">Overview</button>
+      <button class="tab-btn" data-tab="tab-runs">Discovery Runs</button>
+      <button class="tab-btn" data-tab="tab-candidates">Candidate Workspace</button>
+      <button class="tab-btn" data-tab="tab-leads">Leads</button>
+      <button class="tab-btn" data-tab="tab-campaigns">Outreach Campaigns</button>
+      <button class="tab-btn" data-tab="tab-orchestrator">Outreach Orchestrator</button>
+      <button class="tab-btn" data-tab="tab-drafts">Draft Review Studio</button>
+      <button class="tab-btn" data-tab="tab-governance">Execution Governance</button>
+      <button class="tab-btn" data-tab="tab-audit">Audit Log</button>
+      <button class="tab-btn" data-tab="tab-ops">Operations & Health</button>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- 1. Overview Tab -->
+      <section id="tab-overview" class="tab-pane active">
+        <div class="overview-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Recent Discovery Executions</h3>
+              <button class="btn btn-sm btn-secondary" onclick="app.switchTab('tab-runs')">View All Runs</button>
+            </div>
+            <div id="overview-recent-runs" class="panel-body">
+              <div class="loading-spinner">Loading runs...</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Outreach & Pipeline Overview</h3>
+              <button class="btn btn-sm btn-secondary" onclick="app.switchTab('tab-campaigns')">View Campaigns</button>
+            </div>
+            <div id="overview-candidate-summary" class="panel-body">
+              <div class="loading-spinner">Loading pipeline summary...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Discovery Runs Tab -->
+      <section id="tab-runs" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header flex-wrap">
+            <div class="filter-group">
+              <label>Status:</label>
+              <select id="runs-filter-status" class="form-control">
+                <option value="">All Statuses</option>
+                <option value="running">Running</option>
+                <option value="completed">Completed</option>
+                <option value="partial">Partial</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
+            <div class="pagination-controls">
+              <span id="runs-page-info">Showing 0-0</span>
+              <button id="btn-runs-prev" class="btn btn-sm btn-secondary" disabled>Prev</button>
+              <button id="btn-runs-next" class="btn btn-sm btn-secondary" disabled>Next</button>
+            </div>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-runs">
+                <thead>
+                  <tr>
+                    <th>Run ID</th>
+                    <th>Query (Market)</th>
+                    <th>Adapter</th>
+                    <th>Status</th>
+                    <th>Discovered</th>
+                    <th>Fetched</th>
+                    <th>Candidates</th>
+                    <th>Qualified</th>
+                    <th>Rejected</th>
+                    <th>Duration</th>
+                    <th>Started</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="runs-table-body">
+                  <tr><td colspan="12" class="text-center py-4 text-muted">Loading discovery runs...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Candidate Workspace Tab -->
+      <section id="tab-candidates" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header flex-wrap gap-2">
+            <div class="form-row" style="flex: 2; min-width: 240px;">
+              <input type="text" id="cand-filter-search" class="form-control" placeholder="Search by company, website, or email...">
+            </div>
+            <div class="filter-group">
+              <label>Status:</label>
+              <select id="cand-filter-status" class="form-control">
+                <option value="">All Statuses</option>
+                <option value="pending">Pending Review</option>
+                <option value="qualified">Qualified</option>
+                <option value="rejected">Rejected</option>
+                <option value="promoted">Promoted</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Market:</label>
+              <select id="cand-filter-market" class="form-control">
+                <option value="">All Markets</option>
+                <option value="DE">Germany (DE)</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Sort:</label>
+              <select id="cand-filter-sort" class="form-control">
+                <option value="score_desc">Score: High to Low</option>
+                <option value="score_asc">Score: Low to High</option>
+                <option value="created_at_desc">Newest First</option>
+                <option value="created_at_asc">Oldest First</option>
+              </select>
+            </div>
+            <div class="pagination-controls ml-auto">
+              <span id="cand-page-info">Showing 0-0</span>
+              <button id="btn-cand-prev" class="btn btn-sm btn-secondary" disabled>Prev</button>
+              <button id="btn-cand-next" class="btn btn-sm btn-secondary" disabled>Next</button>
+            </div>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-candidates">
+                <thead>
+                  <tr>
+                    <th>Company</th>
+                    <th>Website</th>
+                    <th>Contact Email</th>
+                    <th>Market</th>
+                    <th>Score</th>
+                    <th>Status</th>
+                    <th>Evidence</th>
+                    <th>Source</th>
+                    <th>Discovered</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="candidates-table-body">
+                  <tr><td colspan="10" class="text-center py-4 text-muted">Loading candidate workspace...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Leads Tab -->
+      <section id="tab-leads" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header flex-wrap">
+            <div class="filter-group">
+              <h3>Promoted Leads Registry</h3>
+            </div>
+            <div class="pagination-controls ml-auto">
+              <span id="leads-page-info">Showing 0-0</span>
+              <button id="btn-leads-prev" class="btn btn-sm btn-secondary" disabled>Prev</button>
+              <button id="btn-leads-next" class="btn btn-sm btn-secondary" disabled>Next</button>
+            </div>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-leads">
+                <thead>
+                  <tr>
+                    <th>Company Name</th>
+                    <th>Website</th>
+                    <th>Contact Email</th>
+                    <th>Contact Person</th>
+                    <th>Market</th>
+                    <th>Sector</th>
+                    <th>Score</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody id="leads-table-body">
+                  <tr><td colspan="8" class="text-center py-4 text-muted">Loading leads...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Outreach Campaigns Tab -->
+      <section id="tab-campaigns" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header flex-wrap">
+            <div class="filter-group">
+              <label>Status:</label>
+              <select id="campaigns-filter-status" class="form-control">
+                <option value="">All Campaign Statuses</option>
+                <option value="draft">Draft</option>
+                <option value="review">In Review</option>
+                <option value="approved">Approved</option>
+                <option value="running">Running</option>
+                <option value="paused">Paused</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div class="pagination-controls ml-auto">
+              <button id="btn-create-campaign-top" class="btn btn-sm btn-primary" onclick="app.openModal('modal-new-campaign')">New Campaign</button>
+            </div>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-campaigns">
+                <thead>
+                  <tr>
+                    <th>Campaign Name</th>
+                    <th>Market</th>
+                    <th>Language</th>
+                    <th>Status</th>
+                    <th>Recipients</th>
+                    <th>In Review</th>
+                    <th>Approved</th>
+                    <th>Simulated</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="campaigns-table-body">
+                  <tr><td colspan="10" class="text-center py-4 text-muted">Loading campaigns...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Outreach Orchestrator Tab -->
+      <section id="tab-orchestrator" class="tab-pane">
+        <!-- Safety Banner -->
+        <div class="alert-banner alert-warning mb-3">
+          <div class="flex-between flex-wrap align-center">
+            <div>
+              <strong>Safety Controls (Read-Only):</strong>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge badge-completed">TEST_MODE = true</span>
+              <span class="badge badge-completed">REQUIRE_HUMAN_APPROVAL = true</span>
+              <span class="badge badge-failed">AUTO_SEND = DISABLED</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <!-- Action Panel -->
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Orchestration Action Panel</h3>
+            </div>
+            <div class="panel-body">
+              <form id="form-orchestration-trigger" onsubmit="event.preventDefault();">
+                <div class="form-group mb-3">
+                  <label for="orchestration-campaign">Select Campaign (Optional):</label>
+                  <select id="orchestration-campaign" class="form-control">
+                    <option value="">(All Qualified Leads)</option>
+                  </select>
+                </div>
+                <div class="form-group mb-3">
+                  <label for="orchestration-limit">Max Leads to Process:</label>
+                  <input type="number" id="orchestration-limit" class="form-control" value="20" min="1" max="100">
+                </div>
+                <div class="flex gap-2 mt-3">
+                  <button type="button" class="btn btn-secondary" onclick="app.runOrchestrator(true)">DRY RUN</button>
+                  <button type="button" class="btn btn-primary" onclick="app.runOrchestrator(false)">START ORCHESTRATION</button>
+                  <button type="button" class="btn btn-success" onclick="app.switchTab('tab-drafts')">VIEW REVIEW QUEUE</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Run Status / Metrics Panel -->
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Last Execution Metrics</h3>
+            </div>
+            <div class="panel-body">
+              <div class="detail-grid text-sm" id="orchestration-last-metrics">
+                <div class="detail-row"><span class="font-bold">Run Status:</span> <span id="metric-run-status" class="badge">N/A</span></div>
+                <div class="detail-row"><span>Candidates Seen:</span> <strong id="metric-run-candidates">0</strong></div>
+                <div class="detail-row"><span>Qualified:</span> <strong id="metric-run-qualified">0</strong></div>
+                <div class="detail-row"><span>Eligible (Recipients):</span> <strong id="metric-run-eligible">0</strong></div>
+                <div class="detail-row"><span>Skipped:</span> <strong id="metric-run-skipped">0</strong></div>
+                <div class="detail-row"><span>Suppressed:</span> <strong id="metric-run-suppressed">0</strong></div>
+                <div class="detail-row"><span>Duplicates:</span> <strong id="metric-run-duplicates">0</strong></div>
+                <div class="detail-row"><span>Drafts Created:</span> <strong id="metric-run-drafts">0</strong></div>
+                <div class="detail-row"><span>AI Validation Failures:</span> <strong id="metric-run-ai-failures" class="text-warning">0</strong></div>
+                <div class="detail-row"><span>Human Review:</span> <strong id="metric-run-human-review" class="text-success">0</strong></div>
+                <div class="detail-row"><span>Estimated Cost:</span> <strong id="metric-run-cost">$0.0000</strong></div>
+                <div class="detail-row"><span>Duration:</span> <strong id="metric-run-duration">0ms</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Orchestrator History -->
+        <div class="panel mt-3">
+          <div class="panel-header">
+            <h3>Orchestration History</h3>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Run ID</th>
+                    <th>Status</th>
+                    <th>Dry Run</th>
+                    <th>Leads Seen</th>
+                    <th>Eligible</th>
+                    <th>Cost</th>
+                    <th>Duration</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="orchestrate-runs-table-body">
+                  <tr><td colspan="8" class="text-center py-4 text-muted">No runs found.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Draft Review Studio Tab (3-Column Layout) -->
+      <section id="tab-drafts" class="tab-pane">
+        <div class="studio-header mb-3 flex-between">
+          <div class="filter-group">
+            <label>Active Campaign:</label>
+            <select id="studio-campaign-select" class="form-control" style="min-width: 280px;">
+              <option value="">Select a campaign...</option>
+            </select>
+          </div>
+          <div class="header-actions">
+            <button id="btn-studio-generate-drafts" class="btn btn-sm btn-secondary">Deterministic Template Drafts</button>
+            <button id="btn-studio-generate-ai-batch" class="btn btn-sm btn-primary">Generate with AI (Batch)</button>
+            <button id="btn-studio-simulate-approved" class="btn btn-sm btn-success">Simulate Approved (Test Mode)</button>
+          </div>
+        </div>
+
+        <div class="studio-container" id="studio-container">
+          <!-- Col 1: Recipient List & Metadata -->
+          <div class="studio-col studio-recipients-col panel">
+            <div class="panel-header">
+              <h4>Recipients (<span id="studio-recipients-count">0</span>)</h4>
+            </div>
+            <div class="studio-recipients-list" id="studio-recipients-list">
+              <p class="text-muted text-center py-4">Select a campaign above to load recipients.</p>
+            </div>
+          </div>
+
+          <!-- Col 2: Email Draft Editor -->
+          <div class="studio-col studio-editor-col panel">
+            <div class="panel-header flex-between">
+              <div>
+                <h4>Draft Editor <span id="studio-draft-version-badge" class="tag font-mono">v1</span></h4>
+              </div>
+              <div class="flex gap-2 align-center" id="studio-draft-status-container">
+                <span class="badge badge-pending">No Draft Selected</span>
+              </div>
+            </div>
+            <div class="panel-body" id="studio-editor-body">
+              <!-- AI Intelligence & Hallucination Guard Status Banner -->
+              <div id="studio-ai-status-card" class="evidence-card mb-3 hidden">
+                <div class="flex-between">
+                  <div>
+                    <span class="tag font-bold" id="studio-ai-provider-badge">AI: Mock (Prompt v1)</span>
+                    <span class="tag font-bold text-success" id="studio-ai-confidence-badge">Confidence: 100%</span>
+                  </div>
+                  <div id="studio-ai-val-badge-container">
+                    <span class="badge badge-completed">VALIDATION: PASSED</span>
+                  </div>
+                </div>
+                <div id="studio-ai-issues-alert" class="alert-banner alert-danger mt-2 hidden">
+                  <strong>AI draft requires human correction:</strong>
+                  <ul id="studio-ai-issues-list" class="text-sm mt-1" style="padding-left: 18px;"></ul>
+                </div>
+              </div>
+
+              <div class="alert-banner alert-warning mb-3">
+                <div class="flex-between mb-1">
+                  <strong>Subject Line Variants:</strong>
+                  <button type="button" id="btn-studio-generate-ai-single" class="btn btn-sm btn-primary">Generate with AI</button>
+                </div>
+                <div class="subject-variant-chips mt-2" id="studio-subject-variants">
+                  <span class="tag">Variant A</span>
+                  <span class="tag">Variant B</span>
+                  <span class="tag">Variant C</span>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Subject Line:</label>
+                <input type="text" id="studio-draft-subject" class="form-control font-bold" placeholder="Select or type subject...">
+              </div>
+
+              <div class="form-group">
+                <label>Email Body (Grounded in Verified Evidence):</label>
+                <textarea id="studio-draft-body" class="form-control font-mono text-sm" rows="12" placeholder="Draft email body..."></textarea>
+              </div>
+
+              <div class="form-group">
+                <label>Change Summary (for version history):</label>
+                <input type="text" id="studio-draft-change-summary" class="form-control text-sm" placeholder="e.g. Adjusted greeting, personalized service paragraph">
+              </div>
+
+              <div class="studio-editor-actions flex-between mt-3">
+                <div class="flex gap-2">
+                  <button id="btn-studio-save-draft" class="btn btn-secondary">Save Draft (New Version)</button>
+                  <button id="btn-studio-validate-draft" class="btn btn-secondary">Validate Draft</button>
+                  <button id="btn-studio-reject-draft" class="btn btn-danger">Reject Draft</button>
+                </div>
+                <div class="flex gap-2">
+                  <button id="btn-studio-approve-draft" class="btn btn-primary">Approve Draft (Human Gate)</button>
+                  <button id="btn-studio-simulate-send" class="btn btn-success">Simulate Send (Test Mode)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Col 3: Evidence & Intelligence Panel -->
+          <div class="studio-col studio-evidence-col panel">
+            <div class="panel-header">
+              <h4>Evidence & Intelligence</h4>
+            </div>
+            <div class="panel-body" id="studio-evidence-body">
+              <div class="detail-section">
+                <h5 class="detail-section-title">1. Verified Website Evidence</h5>
+                <div id="studio-verified-evidence-container">
+                  <p class="text-muted text-sm">No evidence loaded.</p>
+                </div>
+              </div>
+
+              <div class="detail-section mt-3">
+                <h5 class="detail-section-title">2. Search Context (Informational Only)</h5>
+                <div id="studio-search-context-container">
+                  <p class="text-muted text-sm">No query context.</p>
+                </div>
+              </div>
+
+              <div class="detail-section mt-3">
+                <h5 class="detail-section-title">3. AI Personalization Rationale & Inferences</h5>
+                <div id="studio-ai-rationale-container">
+                  <p class="text-muted text-sm">No AI inference generated yet.</p>
+                </div>
+              </div>
+
+              <div class="detail-section mt-3">
+                <h5 class="detail-section-title">4. Qualification & Scoring Rationale</h5>
+                <div id="studio-qualification-container">
+                  <p class="text-muted text-sm">No qualification data.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Audit Log Tab -->
+      <section id="tab-audit" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Audit Trail (Immutable Ledger)</h3>
+            <span class="text-sm text-muted">All discovery, human approval, and simulated outreach actions</span>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-audit">
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Action</th>
+                    <th>Entity Type</th>
+                    <th>Entity ID</th>
+                    <th>Actor</th>
+                    <th>Request ID</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-table-body">
+                  <tr><td colspan="7" class="text-center py-4 text-muted">Loading audit log...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Operations & System Health Tab -->
+      <section id="tab-ops" class="tab-pane">
+        <div class="ops-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+          <!-- Left Column: System Status & Diagnostics -->
+          <div class="panel">
+            <div class="panel-header">
+              <h3>System Status & Diagnostic Probes</h3>
+              <button class="btn btn-sm btn-secondary" onclick="app.loadOpsHealth()">Refresh Probes</button>
+            </div>
+            <div class="panel-body" id="ops-probes-body">
+              <div class="loading-spinner">Loading health & diagnostic status...</div>
+            </div>
+          </div>
+
+          <!-- Right Column: Operational Actions & DB Tools -->
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Operational Controls & Maintenance</h3>
+            </div>
+            <div class="panel-body">
+              <div style="display: flex; flex-direction: column; gap: 1rem;">
+                <div class="action-card" style="padding: 1rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                      <h4 style="margin: 0 0 0.25rem 0;">SQLite Database Integrity Check</h4>
+                      <p class="text-sm text-muted" style="margin: 0;">Verify PRAGMA integrity_check and foreign_key_check.</p>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" onclick="app.runDbCheck()">Run Integrity Check</button>
+                  </div>
+                  <div id="ops-dbcheck-result" style="margin-top: 0.75rem; font-family: monospace; font-size: 0.85rem;" class="hidden"></div>
+                </div>
+
+                <div class="action-card" style="padding: 1rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                      <h4 style="margin: 0 0 0.25rem 0;">Create Atomic Database Backup</h4>
+                      <p class="text-sm text-muted" style="margin: 0;">Create a snapshot using SQLite online backup API.</p>
+                    </div>
+                    <button class="btn btn-sm btn-primary" onclick="app.triggerBackup()">Create Backup</button>
+                  </div>
+                  <div id="ops-backup-result" style="margin-top: 0.75rem; font-family: monospace; font-size: 0.85rem;" class="hidden"></div>
+                </div>
+
+                <div class="action-card" style="padding: 1rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                      <h4 style="margin: 0 0 0.25rem 0;">Recover Stale Job Leases</h4>
+                      <p class="text-sm text-muted" style="margin: 0;">Scan and recover orphaned discovery runs and timed-out leases.</p>
+                    </div>
+                    <button class="btn btn-sm btn-warning" onclick="app.triggerJobRecovery()">Recover Leases</button>
+                  </div>
+                  <div id="ops-recovery-result" style="margin-top: 0.75rem; font-family: monospace; font-size: 0.85rem;" class="hidden"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Subsystem Metrics Table -->
+        <div class="panel" style="margin-top: 1.5rem;">
+          <div class="panel-header">
+            <h3>Subsystem Operational Metrics</h3>
+            <span class="text-sm text-muted">Aggregated counters across discovery, outreach, and AI modules</span>
+          </div>
+          <div class="panel-body" id="ops-metrics-body">
+            <div class="loading-spinner">Loading metrics...</div>
+          </div>
+        </div>
+
+        <!-- Phase 5.1: External Providers & Circuit Breaker Control -->
+        <div class="panel" style="margin-top: 1.5rem;">
+          <div class="panel-header">
+            <h3>External AI & Search Providers Control Plane</h3>
+            <button class="btn btn-sm btn-secondary" onclick="app.loadProviderOps()">Refresh Providers</button>
+          </div>
+          <div class="panel-body" id="ops-providers-body">
+            <div class="loading-spinner">Loading provider integrations and circuit states...</div>
+          </div>
+        </div>
+
+        <!-- Phase 5.3: Controlled Real Provider Pilot Execution Panel -->
+        <div class="panel" style="margin-top: 1.5rem;">
+          <div class="panel-header">
+            <h3>Controlled Real Provider Pilot</h3>
+            <span class="badge badge-warning">Pilot Control Plane</span>
+          </div>
+          <div class="panel-body">
+            <div class="alert-banner alert-warning" style="margin-bottom: 1rem;">
+              <strong>⚠️ ÖNEMLİ GÜVENLİK UYARISI:</strong><br>
+              Bu işlem gerçek dış servis çağrısı yapacaktır.<br>
+              E-posta göndermez. Lead oluşturmaz. Otomatik terfi yapmaz. Maliyet oluşturabilir.
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+              <div class="action-card" style="padding: 1rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                <h4>Real AI Provider Pilot</h4>
+                <p class="text-sm text-muted">Execute exactly one controlled draft generation with hallucination guard and token accounting.</p>
+                <div class="form-group" style="margin-top: 0.5rem;">
+                  <label for="pilot-ai-draft-id" class="text-sm">Draft ID:</label>
+                  <input type="text" id="pilot-ai-draft-id" class="form-control text-sm" placeholder="Enter draft ID...">
+                </div>
+                <button class="btn btn-sm btn-primary" style="margin-top: 0.5rem;" onclick="app.runRealAIPilotUI()">Execute AI Pilot</button>
+                <div id="pilot-ai-result" style="margin-top: 0.75rem; font-family: monospace; font-size: 0.85rem;" class="hidden"></div>
+              </div>
+              <div class="action-card" style="padding: 1rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                <h4>Real Search Provider Pilot</h4>
+                <p class="text-sm text-muted">Execute exactly one bounded web search (max 10 results) through SSRF, RobotsGuard, and Scraper.</p>
+                <div class="form-group" style="margin-top: 0.5rem;">
+                  <label for="pilot-search-query" class="text-sm">Search Query:</label>
+                  <input type="text" id="pilot-search-query" class="form-control text-sm" value="reha kliniken bayern">
+                </div>
+                <button class="btn btn-sm btn-primary" style="margin-top: 0.5rem;" onclick="app.runRealSearchPilotUI()">Execute Search Pilot</button>
+                <div id="pilot-search-result" style="margin-top: 0.75rem; font-family: monospace; font-size: 0.85rem;" class="hidden"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10. Execution Governance Tab -->
+      <section id="tab-governance" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Outreach Execution Governance & Safety Control</h3>
+            <span class="badge badge-accent">Production Safety Gate</span>
+          </div>
+          <div class="panel-body">
+            <div class="alert-banner alert-warning" style="margin-bottom: 1.5rem;">
+              <strong>🛡️ PRODUCTION SAFETY ASSURANCE:</strong> Real outbound email sending is hard-blocked at the SMTP dispatcher layer. Any attempt to execute outside of simulation will terminate safely and fail closed.
+            </div>
+
+            <!-- Safety States Grid -->
+            <div class="detail-grid mb-4" style="grid-template-columns: repeat(4, 1fr); gap: 1rem; border: none; padding: 0;">
+              <div class="metric-card" style="margin: 0; background: var(--bg-secondary);">
+                <span class="metric-label" style="font-size: 0.75rem; text-transform: uppercase;">Global Execution Status</span>
+                <span id="gov-global-execution" class="metric-val text-danger" style="font-size: 1.25rem;">DISABLED</span>
+              </div>
+              <div class="metric-card" style="margin: 0; background: var(--bg-secondary);">
+                <span class="metric-label" style="font-size: 0.75rem; text-transform: uppercase;">Send Kill Switch</span>
+                <span id="gov-send-kill-switch" class="metric-val text-success" style="font-size: 1.25rem;">ACTIVE (SAFE)</span>
+              </div>
+              <div class="metric-card" style="margin: 0; background: var(--bg-secondary);">
+                <span class="metric-label" style="font-size: 0.75rem; text-transform: uppercase;">Test Mode Enforced</span>
+                <span id="gov-test-mode" class="metric-val text-success" style="font-size: 1.25rem;">YES</span>
+              </div>
+              <div class="metric-card" style="margin: 0; background: var(--bg-secondary);">
+                <span class="metric-label" style="font-size: 0.75rem; text-transform: uppercase;">Human Approval</span>
+                <span id="gov-human-approval" class="metric-val text-brand" style="font-size: 1.25rem;">REQUIRED</span>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+              <!-- Left side: Simulation & Checks -->
+              <div class="action-card" style="padding: 1.25rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                <h4 style="margin: 0 0 1rem 0;">Draft Execution Simulator</h4>
+                <div class="form-group mb-3">
+                  <label for="gov-draft-id" class="text-sm">Approved Draft ID:</label>
+                  <input type="text" id="gov-draft-id" class="form-control text-sm" placeholder="Enter approved draft ID...">
+                </div>
+                <div class="form-group mb-3">
+                  <label for="gov-idempotency-key" class="text-sm">Idempotency Key (Optional):</label>
+                  <input type="text" id="gov-idempotency-key" class="form-control text-sm" placeholder="Autogenerated if empty...">
+                </div>
+                <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
+                  <button class="btn btn-secondary" onclick="app.runGovernanceSimulate()">Simulate Execution</button>
+                  <button class="btn btn-danger" onclick="app.runGovernanceExecute()">Attempt Real Execute</button>
+                </div>
+              </div>
+
+              <!-- Right side: Check results -->
+              <div class="action-card" style="padding: 1.25rem; border: 1px solid var(--border-color, #333); border-radius: 6px;">
+                <h4 style="margin: 0 0 1rem 0;">Simulation & Eligibility Report</h4>
+                <div id="gov-report-content" class="text-muted text-sm">
+                  Enter a Draft ID and trigger a simulation to generate an eligibility report.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- History of Execution Intents -->
+        <div class="panel" style="margin-top: 1.5rem;">
+          <div class="panel-header">
+            <h3>Registered Execution Intents</h3>
+            <button class="btn btn-sm btn-secondary" onclick="app.loadExecutionIntents()">Refresh History</button>
+          </div>
+          <div class="panel-body">
+            <div class="table-responsive">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Intent ID</th>
+                    <th>Campaign ID</th>
+                    <th>Draft ID</th>
+                    <th>Status</th>
+                    <th>Simulated</th>
+                    <th>Est. Cost</th>
+                    <th>Errors / Issues</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="gov-intents-tbody">
+                  <tr>
+                    <td colspan="8" class="text-center text-muted py-4">No execution intents registered yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Slide-over Drawer for Candidate Review -->
+  <div id="drawer-candidate-detail" class="drawer-backdrop hidden" onclick="if(event.target === this) app.closeDrawer()">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <div class="drawer-badge" id="drawer-cand-status">QUALIFIED</div>
+          <h3 id="drawer-cand-company">Company Details</h3>
+        </div>
+        <button class="btn-close" onclick="app.closeDrawer()">&times;</button>
+      </div>
+      <div class="drawer-body" id="drawer-cand-content">
+        <div class="loading-spinner">Loading details...</div>
+      </div>
+      <div class="drawer-footer">
+        <div class="flex gap-2">
+          <button id="btn-cand-reject" class="btn btn-danger">Reject Candidate</button>
+          <button id="btn-cand-qualify" class="btn btn-secondary">Re-Qualify</button>
+        </div>
+        <button id="btn-cand-promote" class="btn btn-success">Promote to Lead</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run Detail Modal -->
+  <div id="modal-run-detail" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-run-detail')">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Discovery Run Breakdown</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-run-detail')">&times;</button>
+      </div>
+      <div class="modal-body" id="run-detail-content">
+        <div class="loading-spinner">Loading run details...</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="app.closeModal('modal-run-detail')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Discovery Run Modal -->
+  <div id="modal-new-run" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-new-run')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Trigger Discovery Run</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-new-run')">&times;</button>
+      </div>
+      <form id="form-new-run">
+        <div class="modal-body">
+          <div class="alert-banner alert-warning hidden" id="live-run-warning">
+            <strong>CAUTION — LIVE WEB DISCOVERY:</strong> This will execute real search queries and fetch public web pages. Outbound email sending remains strictly disabled.
+          </div>
+
+          <div class="form-group">
+            <label for="run-query">Search Query:</label>
+            <input type="text" id="run-query" class="form-control" value="Patientenvermittlung Deutschland" required>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="run-market">Target Market:</label>
+              <select id="run-market" class="form-control">
+                <option value="DE" selected>Germany (DE)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="run-limit">Candidate Limit:</label>
+              <input type="number" id="run-limit" class="form-control" value="10" min="1" max="50">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="run-adapter">Discovery Adapter:</label>
+              <select id="run-adapter" class="form-control">
+                <option value="mock" selected>Mock Directory (Offline Safe)</option>
+                <option value="live">Live Web Discovery</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="run-provider">Search Provider:</label>
+              <select id="run-provider" class="form-control">
+                <option value="mock" selected>Mock Provider (Local)</option>
+                <option value="live">Live Provider (Serper / API)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="checkbox-group">
+              <input type="checkbox" id="run-dry-run" checked>
+              <label for="run-dry-run">Dry-Run Mode (Execute search & analysis without saving to database)</label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="checkbox-group">
+              <input type="checkbox" id="run-auto-qualify" checked>
+              <label for="run-auto-qualify">Auto-Qualify Discovered Candidates</label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="checkbox-group">
+              <input type="checkbox" id="run-fetch-impressum" checked>
+              <label for="run-fetch-impressum">Fetch Impressum & Contact Pages (German Compliance)</label>
+            </div>
+          </div>
+
+          <div class="form-group hidden" id="live-explicit-confirm-group">
+            <div class="checkbox-group p-2 border-warning">
+              <input type="checkbox" id="run-live-confirm">
+              <label for="run-live-confirm" class="text-warning font-bold">I confirm executing live discovery against external search and websites</label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-new-run')">Cancel</button>
+          <button type="submit" id="btn-submit-run" class="btn btn-primary">Start Execution</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- New Outreach Campaign Modal -->
+  <div id="modal-new-campaign" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-new-campaign')">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Create Outreach Campaign</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-new-campaign')">&times;</button>
+      </div>
+      <form id="form-new-campaign">
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="camp-name">Campaign Name:</label>
+            <input type="text" id="camp-name" class="form-control" placeholder="e.g. Q3 German Patient Coordinators" required>
+          </div>
+
+          <div class="form-group">
+            <label for="camp-desc">Description (Internal Notes):</label>
+            <textarea id="camp-desc" class="form-control" rows="2" placeholder="Campaign context and target audience..."></textarea>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="camp-market">Market:</label>
+              <select id="camp-market" class="form-control">
+                <option value="DE" selected>Germany (DE)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="camp-language">Language:</label>
+              <select id="camp-language" class="form-control">
+                <option value="de" selected>German (DE)</option>
+                <option value="en">English (EN)</option>
+                <option value="tr">Turkish (TR)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="flex-between mb-2">
+              <label>Select Promoted Leads for Campaign:</label>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-select-all-leads">Select All</button>
+            </div>
+            <div class="campaign-leads-selector" id="campaign-leads-selector">
+              <p class="text-muted text-sm py-2">Loading available leads...</p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-new-campaign')">Cancel</button>
+          <button type="submit" id="btn-submit-campaign" class="btn btn-primary">Create Campaign</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Candidate Reject Modal -->
+  <div id="modal-reject" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-reject')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Reject Candidate</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-reject')">&times;</button>
+      </div>
+      <form id="form-reject">
+        <div class="modal-body">
+          <p class="mb-3 text-sm">Please select a reason for rejecting <strong id="reject-candidate-name">this candidate</strong>.</p>
+          <div class="form-group">
+            <label for="reject-reason">Rejection Reason:</label>
+            <select id="reject-reason" class="form-control">
+              <option value="NOT_RELEVANT">Not Relevant to Healthcare / Tourism</option>
+              <option value="WRONG_COMPANY">Wrong Company / Competitor</option>
+              <option value="WRONG_MARKET">Wrong Geographic Market</option>
+              <option value="DUPLICATE">Duplicate Entity</option>
+              <option value="INSUFFICIENT_EVIDENCE">Insufficient Public Evidence</option>
+              <option value="OTHER">Other Reason (Specify below)</option>
+            </select>
+          </div>
+          <div class="form-group hidden" id="reject-custom-reason-group">
+            <label for="reject-custom-notes">Custom Notes:</label>
+            <input type="text" id="reject-custom-notes" class="form-control" placeholder="Specify custom rejection reason...">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-reject')">Cancel</button>
+          <button type="submit" class="btn btn-danger">Confirm Rejection</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Draft Reject Modal -->
+  <div id="modal-draft-reject" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-draft-reject')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Reject Email Draft</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-draft-reject')">&times;</button>
+      </div>
+      <form id="form-draft-reject">
+        <div class="modal-body">
+          <p class="mb-3 text-sm">Specify the reason for rejecting this email draft.</p>
+          <div class="form-group">
+            <label for="draft-reject-reason">Rejection Reason:</label>
+            <select id="draft-reject-reason" class="form-control">
+              <option value="POOR_COPY">Tone or copy needs major revision</option>
+              <option value="EVIDENCE_MISALIGNMENT">Evidence doesn't match service offering</option>
+              <option value="INCORRECT_CONTACT">Contact person or email is outdated</option>
+              <option value="WRONG_LANGUAGE">Language is incorrect for market</option>
+              <option value="OTHER">Other Reason</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="draft-reject-notes">Operator Notes:</label>
+            <textarea id="draft-reject-notes" class="form-control" rows="2" placeholder="Provide feedback for editing..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-draft-reject')">Cancel</button>
+          <button type="submit" class="btn btn-danger">Confirm Draft Rejection</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Promote Confirmation Modal -->
+  <div id="modal-promote" class="modal-backdrop hidden" onclick="if(event.target === this) app.closeModal('modal-promote')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Confirm Lead Promotion</h3>
+        <button class="btn-close" onclick="app.closeModal('modal-promote')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-3 text-sm">You are about to promote this prospect to an official <strong>Outreach Lead</strong>.</p>
+        <div class="detail-grid">
+          <div class="detail-row"><span class="label">Company</span><span class="val font-bold" id="promote-summary-company">-</span></div>
+          <div class="detail-row"><span class="label">Website</span><span class="val font-mono" id="promote-summary-website">-</span></div>
+          <div class="detail-row"><span class="label">Contact Email</span><span class="val font-mono" id="promote-summary-email">-</span></div>
+          <div class="detail-row"><span class="label">Score</span><span class="val font-bold text-success" id="promote-summary-score">-</span></div>
+          <div class="detail-row"><span class="label">Verified Evidence</span><span class="val" id="promote-summary-evidence">-</span></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="app.closeModal('modal-promote')">Cancel</button>
+        <button type="button" id="btn-confirm-promote" class="btn btn-success">Promote to Lead</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
