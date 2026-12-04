@@ -119,6 +119,32 @@ class TestOutreachEligibility(unittest.TestCase):
         self.assertFalse(res.eligible)
         self.assertIn("LEAD_REJECTED", res.reason_codes)
 
+    def test_duplicate_campaign_recipient_is_ineligible(self):
+        from uuid import uuid4
+        from naturwell.models import OutreachCampaign
+
+        lead_id = self.repo.add_lead(
+            LeadInput(
+                company_name="Duplicate Check Klinik GmbH",
+                website_url="https://dup-check-klinik.de",
+                market="DE",
+                sector="Rehabilitation",
+                contact_email="kontakt@dup-check-klinik.de",
+                evidence=[Evidence("https://dup-check-klinik.de", "Reha service", "service")],
+            )
+        )
+        self.repo.update_lead_score(lead_id, 85, ["Qualified"])
+        camp_id = self.repo.create_outreach_campaign(
+            OutreachCampaign(id=str(uuid4()), name="Dup Check Camp", market="DE", language="de"),
+            lead_ids=[lead_id],
+        )
+
+        lead_dict = dict(self.repo.get_lead(lead_id))
+        camp_dict = dict(self.repo.get_outreach_campaign(camp_id))
+        res = OutreachEligibilityEngine.evaluate(lead_dict, camp_dict, self.repo)
+        self.assertFalse(res.eligible)
+        self.assertIn("DUPLICATE_CAMPAIGN_RECIPIENT", res.reason_codes)
+
 
 if __name__ == "__main__":
     unittest.main()

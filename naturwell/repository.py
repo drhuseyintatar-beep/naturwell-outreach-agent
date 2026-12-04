@@ -2540,6 +2540,15 @@ class Repository:
             raise KeyError(f"RECIPIENT_NOT_FOUND: {recipient_id}")
         return row
 
+    def get_campaign_recipient_by_email(self, campaign_id: str, email: str | None) -> sqlite3.Row | None:
+        norm = self.normalize_email(email)
+        if not norm:
+            return None
+        return self._fetchone(
+            "SELECT * FROM campaign_recipients WHERE campaign_id = ? AND LOWER(email) = ?",
+            (campaign_id, norm),
+        )
+
     def list_campaign_recipients(
         self, campaign_id: str, limit: int = 100, offset: int = 0, status: str | None = None
     ) -> list[sqlite3.Row]:

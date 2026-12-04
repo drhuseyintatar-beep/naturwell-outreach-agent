@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import sqlite3
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -112,8 +113,16 @@ class OutreachEligibilityEngine:
             try:
                 if repo.is_suppressed(contact_email):
                     reasons.append("RECIPIENT_SUPPRESSED")
-            except Exception:
-                pass
+            except sqlite3.Error as db_err:
+                logger.error(
+                    event="eligibility_suppression_check_failed",
+                    component="outreach_orchestrator",
+                    action="check_suppression",
+                    entity_type="lead",
+                    entity_id=str(lead_id),
+                    details={"error_type": type(db_err).__name__},
+                )
+                raise
 
         # 5. Duplicate in active campaign check
         if repo and campaign and contact_email:
@@ -123,8 +132,16 @@ class OutreachEligibilityEngine:
                     existing_rec = repo.get_campaign_recipient_by_email(campaign_id, contact_email)
                     if existing_rec:
                         reasons.append("DUPLICATE_CAMPAIGN_RECIPIENT")
-                except Exception:
-                    pass
+                except sqlite3.Error as db_err:
+                    logger.error(
+                        event="eligibility_duplicate_check_failed",
+                        component="outreach_orchestrator",
+                        action="check_duplicate_recipient",
+                        entity_type="campaign",
+                        entity_id=str(campaign_id),
+                        details={"error_type": type(db_err).__name__},
+                    )
+                    raise
 
         # 6. Evidence presence check
         raw_evidence = lead.get("evidence")
@@ -315,8 +332,14 @@ class OutreachOrchestrator:
             try:
                 row = self.repo.get_outreach_campaign(campaign_id)
                 campaign_dict = dict(row) if row else None
-            except Exception:
-                pass
+            except KeyError:
+                logger.warning(
+                    event="orchestrator_campaign_not_found",
+                    component="outreach_orchestrator",
+                    action="load_campaign",
+                    entity_type="outreach_campaign",
+                    entity_id=campaign_id,
+                )
 
         # Retrieve target leads
         target_leads: list[dict[str, Any]] = []
@@ -326,13 +349,27 @@ class OutreachOrchestrator:
                     lrow = self.repo.get_lead(lid)
                     if lrow:
                         target_leads.append(dict(lrow))
-                except Exception:
+                except KeyError:
+                    logger.warning(
+                        event="orchestrator_lead_not_found",
+                        component="outreach_orchestrator",
+                        action="load_lead",
+                        entity_type="lead",
+                        entity_id=lid,
+                    )
                     metrics["leads_skipped"] += 1
         else:
             try:
                 all_leads = self.repo.list_leads(limit=max_items)
                 target_leads = [dict(l) for l in all_leads]
-            except Exception:
+            except sqlite3.Error as db_err:
+                logger.error(
+                    event="orchestrator_list_leads_failed",
+                    component="outreach_orchestrator",
+                    action="list_leads",
+                    entity_type="lead",
+                    details={"error_type": type(db_err).__name__},
+                )
                 target_leads = []
 
         metrics["discovery_candidates_seen"] = len(target_leads)
@@ -395,9 +432,28 @@ class OutreachOrchestrator:
                         continue
                     metrics["leads_skipped"] += 1
                     continue
-                except Exception:
+                except sqlite3.IntegrityError:
+                    metrics["duplicate_recipients"] += 1
+                    logger.info(
+                        event="orchestrator_duplicate_recipient_skipped",
+                        component="outreach_orchestrator",
+                        action="add_campaign_recipient",
+                        entity_type="lead",
+                        entity_id=lead_id,
+                        details={"campaign_id": campaign_id},
+                    )
+                    continue
+                except (KeyError, sqlite3.Error) as db_err:
                     has_partial_errors = True
                     metrics["leads_skipped"] += 1
+                    logger.error(
+                        event="orchestrator_recipient_creation_failed",
+                        component="outreach_orchestrator",
+                        action="add_campaign_recipient",
+                        entity_type="lead",
+                        entity_id=lead_id,
+                        details={"campaign_id": campaign_id, "error_type": type(db_err).__name__},
+                    )
                     continue
             else:
                 recipient_id = str(uuid4())
@@ -407,8 +463,16 @@ class OutreachOrchestrator:
             existing_draft = None
             if campaign_id and recipient_id:
                 try:
-                    existing_draft = self.repo.get_draft_by_recipient(campaign_id, recipient_id)
-                except Exception:
+                    existing_draft = self.repo.get_email_draft_by_recipient(recipient_id)
+                except sqlite3.Error as db_err:
+                    logger.error(
+                        event="orchestrator_draft_lookup_failed",
+                        component="outreach_orchestrator",
+                        action="get_email_draft_by_recipient",
+                        entity_type="campaign_recipient",
+                        entity_id=recipient_id,
+                        details={"error_type": type(db_err).__name__},
+                    )
                     existing_draft = None
 
             if existing_draft:
@@ -424,14 +488,22 @@ class OutreachOrchestrator:
                             lead_id=lead_id,
                             subject="Outreach Inquiry",
                             body_text="",
-                            language=lead.get("audience_language") or (campaign_dict.get("target_language", "de") if campaign_dict else "de"),
+                            language=lead.get("audience_language") or (campaign_dict.get("language", "de") if campaign_dict else "de"),
                             status="generated",
                         )
                         self.repo.create_email_draft(draft_obj)
                         draft_id = dr_id
                         metrics["drafts_created"] += 1
-                    except Exception:
+                    except (KeyError, ValueError, sqlite3.Error) as draft_err:
                         has_partial_errors = True
+                        logger.error(
+                            event="orchestrator_draft_creation_failed",
+                            component="outreach_orchestrator",
+                            action="create_email_draft",
+                            entity_type="lead",
+                            entity_id=lead_id,
+                            details={"campaign_id": campaign_id, "error_type": type(draft_err).__name__},
+                        )
                         continue
 
             if not draft_id:
