@@ -1927,7 +1927,10 @@ def reject_review_queue_item(
 
 # --- Leads ---
 @app.post("/leads", status_code=status.HTTP_201_CREATED)
-def create_lead(item: LeadCreate) -> dict[str, str]:
+def create_lead(
+    item: LeadCreate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
+) -> dict[str, str]:
     evidence_models = [
         Evidence(source_url=e.source_url, excerpt=e.excerpt, field=e.field)
         for e in item.evidence
@@ -1951,13 +1954,20 @@ def create_lead(item: LeadCreate) -> dict[str, str]:
 
 
 @app.get("/leads", response_model=list[LeadResponse])
-def list_leads(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)) -> list[dict[str, Any]]:
+def list_leads(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> list[dict[str, Any]]:
     rows = repo.list_leads(limit=limit, offset=offset)
     return [_lead_row_to_dict(r) for r in rows]
 
 
 @app.get("/leads/{lead_id}", response_model=LeadResponse)
-def get_lead(lead_id: str) -> dict[str, Any]:
+def get_lead(
+    lead_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_lead(lead_id)
         return _lead_row_to_dict(row)
@@ -1967,13 +1977,20 @@ def get_lead(lead_id: str) -> dict[str, Any]:
 
 # --- Campaigns ---
 @app.post("/campaigns", status_code=status.HTTP_201_CREATED)
-def create_campaign(item: CampaignCreate) -> dict[str, str]:
+def create_campaign(
+    item: CampaignCreate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
+) -> dict[str, str]:
     cid = repo.add_campaign(name=item.name, market=item.market)
     return {"id": cid}
 
 
 @app.get("/campaigns", response_model=list[CampaignResponse])
-def list_campaigns(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)) -> list[dict[str, Any]]:
+def list_campaigns(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> list[dict[str, Any]]:
     rows = repo.list_campaigns(limit=limit, offset=offset)
     return [
         {
@@ -1988,7 +2005,10 @@ def list_campaigns(limit: int = Query(100, ge=1, le=500), offset: int = Query(0,
 
 
 @app.get("/campaigns/{campaign_id}", response_model=CampaignResponse)
-def get_campaign(campaign_id: str) -> dict[str, Any]:
+def get_campaign(
+    campaign_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         r = repo.get_campaign(campaign_id)
         return {
@@ -2004,7 +2024,11 @@ def get_campaign(campaign_id: str) -> dict[str, Any]:
 
 # --- Drafts ---
 @app.post("/drafts/{lead_id}", response_model=DraftResponse, status_code=status.HTTP_201_CREATED)
-def create_draft_endpoint(lead_id: str, campaign_id: str = Query(..., min_length=1)) -> dict[str, Any]:
+def create_draft_endpoint(
+    lead_id: str,
+    campaign_id: str = Query(..., min_length=1),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
+) -> dict[str, Any]:
     try:
         lead = repo.get_lead(lead_id)
         repo.get_campaign(campaign_id)
@@ -2024,13 +2048,17 @@ def list_drafts(
     status_filter: str | None = Query(None, alias="status"),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     rows = repo.list_drafts(status=status_filter, limit=limit, offset=offset)
     return [_draft_row_to_dict(r) for r in rows]
 
 
 @app.get("/drafts/{draft_id}", response_model=DraftResponse)
-def get_draft(draft_id: str) -> dict[str, Any]:
+def get_draft(
+    draft_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_draft(draft_id)
         return _draft_row_to_dict(row)
@@ -2039,7 +2067,11 @@ def get_draft(draft_id: str) -> dict[str, Any]:
 
 
 @app.patch("/drafts/{draft_id}", response_model=DraftResponse)
-def update_draft_endpoint(draft_id: str, item: DraftUpdateRequest) -> dict[str, Any]:
+def update_draft_endpoint(
+    draft_id: str,
+    item: DraftUpdateRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
+) -> dict[str, Any]:
     try:
         repo.update_draft(
             draft_id=draft_id,
@@ -2056,7 +2088,11 @@ def update_draft_endpoint(draft_id: str, item: DraftUpdateRequest) -> dict[str, 
 
 
 @app.post("/drafts/{draft_id}/approve")
-def approve_draft_endpoint(draft_id: str, item: DraftApproveRequest) -> dict[str, str]:
+def approve_draft_endpoint(
+    draft_id: str,
+    item: DraftApproveRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_APPROVE)),
+) -> dict[str, str]:
     try:
         repo.approve_draft(draft_id, item.actor)
         return {"status": "approved", "approved_by": item.actor}
@@ -2067,7 +2103,11 @@ def approve_draft_endpoint(draft_id: str, item: DraftApproveRequest) -> dict[str
 
 
 @app.post("/drafts/{draft_id}/reject")
-def reject_draft_endpoint(draft_id: str, item: DraftRejectRequest) -> dict[str, str]:
+def reject_draft_endpoint(
+    draft_id: str,
+    item: DraftRejectRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
+) -> dict[str, str]:
     try:
         repo.reject_draft(draft_id, item.actor, item.reason)
         return {"status": "rejected", "actor": item.actor}
@@ -2078,7 +2118,10 @@ def reject_draft_endpoint(draft_id: str, item: DraftRejectRequest) -> dict[str, 
 
 
 @app.post("/drafts/{draft_id}/send")
-def send_draft_endpoint(draft_id: str) -> dict[str, Any]:
+def send_draft_endpoint(
+    draft_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
     try:
         return mailer.send_draft(draft_id)
     except KeyError:
@@ -2287,6 +2330,7 @@ def list_discovery_runs_endpoint(
     status_filter: str | None = Query(None, alias="status"),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     if status_filter is not None and status_filter not in {"running", "completed", "partial", "failed"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_STATUS_FILTER")
@@ -2298,7 +2342,10 @@ def list_discovery_runs_endpoint(
 
 
 @app.get("/discovery/runs/{run_id}", response_model=DiscoveryRunResponse)
-def get_discovery_run_endpoint(run_id: str) -> dict[str, Any]:
+def get_discovery_run_endpoint(
+    run_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_discovery_run(run_id)
         return _discovery_run_row_to_dict(row)
@@ -2307,7 +2354,10 @@ def get_discovery_run_endpoint(run_id: str) -> dict[str, Any]:
 
 
 @app.get("/discovery/runs/{run_id}/summary", response_model=DiscoveryRunSummaryResponse)
-def get_discovery_run_summary_endpoint(run_id: str) -> dict[str, Any]:
+def get_discovery_run_summary_endpoint(
+    run_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         return repo.summarize_discovery_run(run_id)
     except KeyError:
@@ -2319,6 +2369,7 @@ def get_run_candidates_endpoint(
     run_id: str,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> dict[str, Any]:
     try:
         counts, rows = repo.get_run_candidates(run_id, limit=limit, offset=offset)
@@ -2341,7 +2392,10 @@ def get_run_candidates_endpoint(
 
 # --- Discovery Jobs ---
 @app.post("/discovery/jobs", status_code=status.HTTP_201_CREATED, response_model=DiscoveryJobResponse)
-def create_discovery_job_endpoint(payload: DiscoveryJobCreate) -> dict[str, Any]:
+def create_discovery_job_endpoint(
+    payload: DiscoveryJobCreate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
     job = DiscoveryJob(
         id="",
         name=payload.name,
@@ -2369,6 +2423,7 @@ def list_discovery_jobs_endpoint(
     state: str | None = Query(None),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     if state is not None and state not in {"active", "paused", "disabled"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_JOB_STATE")
@@ -2380,7 +2435,10 @@ def list_discovery_jobs_endpoint(
 
 
 @app.get("/discovery/jobs/{job_id}", response_model=DiscoveryJobResponse)
-def get_discovery_job_endpoint(job_id: str) -> dict[str, Any]:
+def get_discovery_job_endpoint(
+    job_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_discovery_job(job_id)
         return _discovery_job_row_to_dict(row)
@@ -2389,7 +2447,11 @@ def get_discovery_job_endpoint(job_id: str) -> dict[str, Any]:
 
 
 @app.patch("/discovery/jobs/{job_id}", response_model=DiscoveryJobResponse)
-def update_discovery_job_endpoint(job_id: str, payload: DiscoveryJobUpdate) -> dict[str, Any]:
+def update_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobUpdate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
     try:
         update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
         if update_data:
@@ -2403,8 +2465,12 @@ def update_discovery_job_endpoint(job_id: str, payload: DiscoveryJobUpdate) -> d
 
 
 @app.post("/discovery/jobs/{job_id}/pause", response_model=DiscoveryJobResponse)
-def pause_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest | None = None) -> dict[str, Any]:
-    actor = payload.actor if payload else "operator"
+def pause_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobActionRequest | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
+    actor = payload.actor if payload else actor_info.get("actor", "operator")
     try:
         repo.pause_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2416,8 +2482,12 @@ def pause_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest
 
 
 @app.post("/discovery/jobs/{job_id}/resume", response_model=DiscoveryJobResponse)
-def resume_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest | None = None) -> dict[str, Any]:
-    actor = payload.actor if payload else "operator"
+def resume_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobActionRequest | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
+    actor = payload.actor if payload else actor_info.get("actor", "operator")
     try:
         repo.resume_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2429,8 +2499,12 @@ def resume_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionReques
 
 
 @app.post("/discovery/jobs/{job_id}/disable", response_model=DiscoveryJobResponse)
-def disable_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest | None = None) -> dict[str, Any]:
-    actor = payload.actor if payload else "operator"
+def disable_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobActionRequest | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
+    actor = payload.actor if payload else actor_info.get("actor", "operator")
     try:
         repo.disable_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2440,7 +2514,11 @@ def disable_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionReque
 
 
 @app.post("/discovery/jobs/{job_id}/claim", response_model=DiscoveryJobClaimResponse)
-def claim_discovery_job_endpoint(job_id: str, payload: DiscoveryJobClaimRequest) -> dict[str, Any]:
+def claim_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobClaimRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
     try:
         claimed = repo.claim_discovery_job(
             job_id,
@@ -2465,8 +2543,11 @@ def claim_discovery_job_endpoint(job_id: str, payload: DiscoveryJobClaimRequest)
 
 
 @app.post("/discovery/jobs/recover", response_model=DiscoveryJobRecoverResponse)
-def recover_discovery_jobs_endpoint(payload: DiscoveryJobActionRequest | None = None) -> dict[str, Any]:
-    actor = payload.actor if payload else "operator"
+def recover_discovery_jobs_endpoint(
+    payload: DiscoveryJobActionRequest | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
+    actor = payload.actor if payload else actor_info.get("actor", "operator")
     return repo.recover_expired_job_leases(actor=actor)
 
 
@@ -2475,6 +2556,7 @@ def list_job_executions_endpoint(
     job_id: str,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     try:
         rows = repo.list_job_executions(job_id, limit=limit, offset=offset)
@@ -2484,8 +2566,12 @@ def list_job_executions_endpoint(
 
 
 @app.post("/discovery/jobs/{job_id}/run", response_model=DiscoveryJobRunResponse)
-def run_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest | None = None) -> dict[str, Any]:
-    actor = payload.actor if payload else "operator"
+def run_discovery_job_endpoint(
+    job_id: str,
+    payload: DiscoveryJobActionRequest | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
+    actor = payload.actor if payload else actor_info.get("actor", "operator")
     try:
         res = execute_discovery_job(
             repo,
@@ -2507,7 +2593,10 @@ def run_discovery_job_endpoint(job_id: str, payload: DiscoveryJobActionRequest |
 
 
 @app.post("/discovery/candidates", status_code=status.HTTP_201_CREATED, response_model=DiscoveryCandidateResponse)
-def create_candidate_endpoint(item: CandidateCreate) -> dict[str, Any]:
+def create_candidate_endpoint(
+    item: CandidateCreate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
+) -> dict[str, Any]:
     evidence_models = [
         Evidence(source_url=e.source_url, excerpt=e.excerpt, field=e.field)
         for e in item.evidence
@@ -2537,7 +2626,9 @@ def create_candidate_endpoint(item: CandidateCreate) -> dict[str, Any]:
 
 
 @app.get("/discovery/candidates/summary", response_model=CandidateReviewWorkspaceSummary)
-def get_candidates_summary_endpoint() -> dict[str, Any]:
+def get_candidates_summary_endpoint(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
+) -> dict[str, Any]:
     return repo.summarize_candidates()
 
 
@@ -2559,6 +2650,7 @@ def list_candidates_endpoint(
     offset: int = Query(0, ge=0),
     sort_by: str = Query("score"),
     sort_direction: str = Query("desc"),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
 ) -> list[dict[str, Any]]:
     try:
         rows = repo.list_candidates(
@@ -2585,14 +2677,17 @@ def list_candidates_endpoint(
 
 
 @app.get("/discovery/candidates/{candidate_id}", response_model=DiscoveryCandidateResponse)
-def get_candidate_endpoint(candidate_id: str) -> dict[str, Any]:
+def get_candidate_endpoint(
+    candidate_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
+) -> dict[str, Any]:
     try:
         row = repo.get_candidate(candidate_id)
         repo.audit(
             "candidate_reviewed",
             "candidate",
             candidate_id,
-            actor="operator",
+            actor=actor_info.get("actor", "operator"),
             status=row["status"],
             score=row["score"],
         )
@@ -2602,7 +2697,10 @@ def get_candidate_endpoint(candidate_id: str) -> dict[str, Any]:
 
 
 @app.post("/discovery/candidates/{candidate_id}/qualify", response_model=CandidateQualifyResponse)
-def qualify_candidate_endpoint(candidate_id: str) -> dict[str, Any]:
+def qualify_candidate_endpoint(
+    candidate_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
+) -> dict[str, Any]:
     try:
         cand_row = repo.get_candidate(candidate_id)
         prev_status = cand_row["status"]
@@ -2622,7 +2720,11 @@ def qualify_candidate_endpoint(candidate_id: str) -> dict[str, Any]:
 
 
 @app.post("/discovery/candidates/{candidate_id}/reject", response_model=DiscoveryCandidateResponse)
-def reject_candidate_endpoint(candidate_id: str, payload: CandidateRejectRequest) -> dict[str, Any]:
+def reject_candidate_endpoint(
+    candidate_id: str,
+    payload: CandidateRejectRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
+) -> dict[str, Any]:
     try:
         repo.reject_candidate(candidate_id, actor=payload.actor, reason=payload.reason)
         row = repo.get_candidate(candidate_id)
@@ -2634,7 +2736,11 @@ def reject_candidate_endpoint(candidate_id: str, payload: CandidateRejectRequest
 
 
 @app.post("/discovery/candidates/{candidate_id}/promote", response_model=CandidatePromoteResponse)
-def promote_candidate_endpoint(candidate_id: str, payload: CandidatePromoteRequest) -> dict[str, str]:
+def promote_candidate_endpoint(
+    candidate_id: str,
+    payload: CandidatePromoteRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
+) -> dict[str, str]:
     try:
         lead_id = repo.promote_candidate_to_lead(candidate_id, actor=payload.actor)
         return {"lead_id": lead_id, "candidate_id": candidate_id, "status": "promoted"}
@@ -2645,7 +2751,10 @@ def promote_candidate_endpoint(candidate_id: str, payload: CandidatePromoteReque
 
 
 @app.post("/discovery/candidates/promote-all", response_model=BatchPromoteResponse)
-def promote_all_candidates_endpoint(payload: BulkPromoteRequest = BulkPromoteRequest()) -> dict[str, Any]:
+def promote_all_candidates_endpoint(
+    payload: BulkPromoteRequest = BulkPromoteRequest(),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
+) -> dict[str, Any]:
     return repo.bulk_promote_candidates(
         actor=payload.actor,
         limit=payload.limit,
@@ -2656,7 +2765,10 @@ def promote_all_candidates_endpoint(payload: BulkPromoteRequest = BulkPromoteReq
 
 # --- Suppressions ---
 @app.post("/suppressions", status_code=status.HTTP_201_CREATED)
-def create_suppression(item: SuppressionCreate) -> dict[str, str]:
+def create_suppression(
+    item: SuppressionCreate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
+) -> dict[str, str]:
     try:
         repo.add_suppression(item.email, item.reason, item.actor)
         return {"status": "suppressed", "email": item.email.lower()}
@@ -2665,14 +2777,21 @@ def create_suppression(item: SuppressionCreate) -> dict[str, str]:
 
 
 @app.get("/suppressions", response_model=list[SuppressionResponse])
-def list_suppressions(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)) -> list[dict[str, Any]]:
+def list_suppressions(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> list[dict[str, Any]]:
     rows = repo.list_suppressions(limit=limit, offset=offset)
     return [{"email": r["email"], "reason": r["reason"], "created_at": r["created_at"]} for r in rows]
 
 
 @app.delete("/suppressions/{email}")
-def delete_suppression(email: str) -> dict[str, Any]:
-    removed = repo.remove_suppression(email)
+def delete_suppression(
+    email: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
+    removed = repo.remove_suppression(email, actor=actor_info.get("actor", "admin"))
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SUPPRESSION_NOT_FOUND")
     return {"status": "removed", "email": email.lower()}
@@ -2716,7 +2835,11 @@ def list_audit_logs(
 
 
 @app.get("/send-logs", response_model=list[SendLogResponse])
-def list_send_logs(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)) -> list[dict[str, Any]]:
+def list_send_logs(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> list[dict[str, Any]]:
     rows = repo.list_send_logs(limit=limit, offset=offset)
     return [
         {
@@ -2735,12 +2858,16 @@ def list_send_logs(limit: int = Query(100, ge=1, le=500), offset: int = Query(0,
 
 # --- SMTP Diagnostics (No Live Email Sending) ---
 @app.post("/smtp/verify")
-def verify_smtp_endpoint() -> dict[str, Any]:
+def verify_smtp_endpoint(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
     return mailer.verify_smtp()
 
 
 @app.post("/smtp/send-internal-test")
-def internal_test_endpoint() -> dict[str, Any]:
+def internal_test_endpoint(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
     return mailer.send_internal_test()
 
 
@@ -2835,6 +2962,14 @@ def create_campaign_endpoint(
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     actor_info: dict[str, str] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
 ) -> Any:
+    if (payload.execution_enabled or not payload.send_kill_switch) and not AuthorizationService.can(
+        actor_info, Permission.SYSTEM_ADMIN
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="FORBIDDEN: Modifying execution_enabled or send_kill_switch requires 'SYSTEM_ADMIN'",
+        )
+
     endpoint_path = "/outreach/campaigns"
     if idempotency_key:
         cached = idempotency_engine.get_cached_response(idempotency_key, endpoint_path)
@@ -2879,13 +3014,17 @@ def list_campaigns_endpoint(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     status: str | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     rows = repo.list_outreach_campaigns(limit=limit, offset=offset, status=status)
     return [_outreach_campaign_row_to_dict(r) for r in rows]
 
 
 @app.get("/outreach/campaigns/{campaign_id}", response_model=OutreachCampaignResponse)
-def get_campaign_endpoint(campaign_id: str) -> dict[str, Any]:
+def get_campaign_endpoint(
+    campaign_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_outreach_campaign(campaign_id)
         return _outreach_campaign_row_to_dict(row)
@@ -2894,7 +3033,18 @@ def get_campaign_endpoint(campaign_id: str) -> dict[str, Any]:
 
 
 @app.patch("/outreach/campaigns/{campaign_id}", response_model=OutreachCampaignResponse)
-def update_campaign_endpoint(campaign_id: str, payload: OutreachCampaignUpdate) -> dict[str, Any]:
+def update_campaign_endpoint(
+    campaign_id: str,
+    payload: OutreachCampaignUpdate,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
+) -> dict[str, Any]:
+    if (payload.execution_enabled is not None or payload.send_kill_switch is not None) and not AuthorizationService.can(
+        actor_info, Permission.SYSTEM_ADMIN
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="FORBIDDEN: Modifying execution_enabled or send_kill_switch requires 'SYSTEM_ADMIN'",
+        )
     try:
         row = repo.update_outreach_campaign(
             campaign_id=campaign_id,
@@ -2904,6 +3054,7 @@ def update_campaign_endpoint(campaign_id: str, payload: OutreachCampaignUpdate) 
             language=payload.language,
             execution_enabled=payload.execution_enabled,
             send_kill_switch=payload.send_kill_switch,
+            actor=actor_info.get("actor", "operator"),
         )
         return _outreach_campaign_row_to_dict(row)
     except KeyError:
@@ -2913,9 +3064,24 @@ def update_campaign_endpoint(campaign_id: str, payload: OutreachCampaignUpdate) 
 
 
 @app.post("/outreach/campaigns/{campaign_id}/status", response_model=OutreachCampaignResponse)
-def change_campaign_status_endpoint(campaign_id: str, payload: OutreachCampaignStatusRequest) -> dict[str, Any]:
+def change_campaign_status_endpoint(
+    campaign_id: str,
+    payload: OutreachCampaignStatusRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
+) -> dict[str, Any]:
+    if payload.status == "approved" and not AuthorizationService.can(actor_info, Permission.DRAFT_APPROVE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="FORBIDDEN: Approving a campaign requires 'DRAFT_APPROVE'",
+        )
+    if payload.status == "running" and not AuthorizationService.can(actor_info, Permission.SYSTEM_ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="FORBIDDEN: Activating campaign execution ('running') requires 'SYSTEM_ADMIN'",
+        )
     try:
-        row = repo.change_outreach_campaign_status(campaign_id, payload.status, payload.actor)
+        actor = payload.actor if payload.actor else actor_info.get("actor", "operator")
+        row = repo.change_outreach_campaign_status(campaign_id, payload.status, actor)
         return _outreach_campaign_row_to_dict(row)
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="CAMPAIGN_NOT_FOUND")
@@ -2924,7 +3090,10 @@ def change_campaign_status_endpoint(campaign_id: str, payload: OutreachCampaignS
 
 
 @app.get("/outreach/campaigns/{campaign_id}/summary", response_model=CampaignSummaryResponse)
-def get_campaign_summary_endpoint(campaign_id: str) -> dict[str, Any]:
+def get_campaign_summary_endpoint(
+    campaign_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         return repo.get_outreach_campaign_summary(campaign_id)
     except KeyError:
@@ -2937,6 +3106,7 @@ def list_campaign_recipients_endpoint(
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
     status: str | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     try:
         rows = repo.list_campaign_recipients(campaign_id, limit=limit, offset=offset, status=status)
@@ -2951,6 +3121,7 @@ def list_campaign_drafts_endpoint(
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
     status: str | None = None,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
 ) -> list[dict[str, Any]]:
     try:
         rows = repo.list_email_drafts(campaign_id, limit=limit, offset=offset, status=status)
@@ -2962,7 +3133,10 @@ def list_campaign_drafts_endpoint(
 # --- Draft Review Endpoints ---
 
 @app.get("/outreach/drafts/{draft_id}", response_model=EmailDraftResponse)
-def get_email_draft_endpoint(draft_id: str) -> dict[str, Any]:
+def get_email_draft_endpoint(
+    draft_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> dict[str, Any]:
     try:
         row = repo.get_email_draft(draft_id)
         return _email_draft_row_to_dict(row)
@@ -2971,7 +3145,11 @@ def get_email_draft_endpoint(draft_id: str) -> dict[str, Any]:
 
 
 @app.patch("/outreach/drafts/{draft_id}", response_model=EmailDraftResponse)
-def update_email_draft_endpoint(draft_id: str, payload: EmailDraftUpdateRequest) -> dict[str, Any]:
+def update_email_draft_endpoint(
+    draft_id: str,
+    payload: EmailDraftUpdateRequest,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
+) -> dict[str, Any]:
     try:
         row = repo.update_email_draft(
             draft_id=draft_id,
@@ -2989,7 +3167,10 @@ def update_email_draft_endpoint(draft_id: str, payload: EmailDraftUpdateRequest)
 
 
 @app.get("/outreach/drafts/{draft_id}/versions", response_model=list[EmailDraftVersionResponse])
-def list_draft_versions_endpoint(draft_id: str) -> list[dict[str, Any]]:
+def list_draft_versions_endpoint(
+    draft_id: str,
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> list[dict[str, Any]]:
     try:
         rows = repo.list_email_draft_versions(draft_id)
         return [_email_draft_version_row_to_dict(r) for r in rows]

@@ -110,6 +110,172 @@ class AuthorizationRBACTests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
 
+    # 6. Route-level RBAC Guardrail: Every non-public route MUST carry require_permission
+    def test_06_all_non_public_routes_enforce_require_permission(self) -> None:
+        import inspect
+        from fastapi.routing import APIRoute, Mount
+
+        public_allowlist = {
+            ("GET", "/"),
+            ("GET", "/control-center"),
+            ("GET", "/openapi.json"),
+            ("GET", "/docs"),
+            ("GET", "/docs/oauth2-redirect"),
+            ("GET", "/redoc"),
+            ("GET", "/health"),
+            ("GET", "/health/liveness"),
+            ("GET", "/health/readiness"),
+            ("GET", "/health/config"),
+            ("GET", "/health/providers"),
+            ("GET", "/metrics/summary"),
+        }
+        allowed_mounts = {"/static"}
+
+        def extract_permissions(dependant) -> list[Permission]:
+            found: list[Permission] = []
+            if dependant.call is not None:
+                closure = inspect.getclosurevars(dependant.call)
+                perm = closure.nonlocals.get("perm_enum")
+                if isinstance(perm, Permission):
+                    found.append(perm)
+            for sub in dependant.dependencies:
+                found.extend(extract_permissions(sub))
+            return found
+
+        unprotected_routes: list[tuple[str, str]] = []
+        unexpected_mounts: list[str] = []
+
+        for route in app.routes:
+            if isinstance(route, Mount):
+                if route.path not in allowed_mounts:
+                    unexpected_mounts.append(route.path)
+                continue
+            if isinstance(route, APIRoute):
+                perms = extract_permissions(route.dependant)
+                for method in sorted(m for m in route.methods if m not in {"HEAD", "OPTIONS"}):
+                    if (method, route.path) in public_allowlist:
+                        continue
+                    if not perms:
+                        unprotected_routes.append((method, route.path))
+
+        self.assertEqual(unexpected_mounts, [], f"Unexpected unauthenticated mounts: {unexpected_mounts}")
+        self.assertEqual(
+            unprotected_routes,
+            [],
+            f"Routes missing require_permission dependency: {unprotected_routes}",
+        )
+
+    # 7. Kill-switch and execution_enabled modifications require SYSTEM_ADMIN
+    def test_07_campaign_kill_switch_and_execution_flags_require_system_admin(self) -> None:
+        op_headers = {"X-Actor-Role": "operator", "X-Actor-Name": "op_user"}
+        rev_headers = {"X-Actor-Role": "reviewer", "X-Actor-Name": "rev_user"}
+        admin_headers = {"X-Actor-Role": "admin", "X-Actor-Name": "admin_user"}
+
+        # Operator can update benign metadata
+        ok_meta = self.client.patch(
+            f"/outreach/campaigns/{self.campaign_id}",
+            json={"name": "Operator Renamed Campaign"},
+            headers=op_headers,
+        )
+        self.assertEqual(ok_meta.status_code, 200)
+
+        # Reviewer cannot manage campaign metadata
+        rev_meta = self.client.patch(
+            f"/outreach/campaigns/{self.campaign_id}",
+            json={"name": "Reviewer Renamed Campaign"},
+            headers=rev_headers,
+        )
+        self.assertEqual(rev_meta.status_code, 403)
+
+        # Operator and Reviewer CANNOT toggle execution_enabled or send_kill_switch via PATCH
+        for hdrs in (op_headers, rev_headers):
+            res_kill = self.client.patch(
+                f"/outreach/campaigns/{self.campaign_id}",
+                json={"execution_enabled": True, "send_kill_switch": False},
+                headers=hdrs,
+            )
+            self.assertEqual(res_kill.status_code, 403)
+
+        # Operator CANNOT create a campaign with execution_enabled=True or send_kill_switch=False
+        res_create_bypass = self.client.post(
+            "/outreach/campaigns",
+            json={
+                "name": "Bypass Kill Switch Camp",
+                "market": "DE",
+                "language": "de",
+                "execution_enabled": True,
+                "send_kill_switch": False,
+            },
+            headers=op_headers,
+        )
+        self.assertEqual(res_create_bypass.status_code, 403)
+
+        # Admin CAN update execution_enabled and send_kill_switch
+        res_admin = self.client.patch(
+            f"/outreach/campaigns/{self.campaign_id}",
+            json={"execution_enabled": True, "send_kill_switch": False},
+            headers=admin_headers,
+        )
+        self.assertEqual(res_admin.status_code, 200)
+        self.assertTrue(res_admin.json()["execution_enabled"])
+        self.assertFalse(res_admin.json()["send_kill_switch"])
+
+    # 8. Sensitive status transitions, SMTP, suppressions delete, and legacy draft approve enforce RBAC
+    def test_08_sensitive_status_and_admin_endpoints_enforce_rbac(self) -> None:
+        op_headers = {"X-Actor-Role": "operator", "X-Actor-Name": "op_user"}
+        rev_headers = {"X-Actor-Role": "reviewer", "X-Actor-Name": "rev_user"}
+        admin_headers = {"X-Actor-Role": "admin", "X-Actor-Name": "admin_user"}
+
+        # Operator can submit campaign to review, but cannot approve or start running
+        r_rev = self.client.post(
+            f"/outreach/campaigns/{self.campaign_id}/status",
+            json={"status": "review", "actor": "op_user"},
+            headers=op_headers,
+        )
+        self.assertEqual(r_rev.status_code, 200)
+
+        r_app_op = self.client.post(
+            f"/outreach/campaigns/{self.campaign_id}/status",
+            json={"status": "approved", "actor": "op_user"},
+            headers=op_headers,
+        )
+        self.assertEqual(r_app_op.status_code, 403)
+
+        # Admin approves, then operator cannot transition approved -> running
+        r_app_admin = self.client.post(
+            f"/outreach/campaigns/{self.campaign_id}/status",
+            json={"status": "approved", "actor": "admin_user"},
+            headers=admin_headers,
+        )
+        self.assertEqual(r_app_admin.status_code, 200)
+
+        r_run_op = self.client.post(
+            f"/outreach/campaigns/{self.campaign_id}/status",
+            json={"status": "running", "actor": "op_user"},
+            headers=op_headers,
+        )
+        self.assertEqual(r_run_op.status_code, 403)
+
+        # Suppressions delete & SMTP endpoints require SYSTEM_ADMIN
+        self.repo.add_suppression("optout@example.de", "opt_out")
+        for hdrs in (op_headers, rev_headers):
+            self.assertEqual(self.client.delete("/suppressions/optout@example.de", headers=hdrs).status_code, 403)
+            self.assertEqual(self.client.post("/smtp/verify", headers=hdrs).status_code, 403)
+            self.assertEqual(self.client.post("/smtp/send-internal-test", headers=hdrs).status_code, 403)
+            self.assertEqual(self.client.post("/discovery/jobs/recover", headers=hdrs).status_code, 403)
+
+        # Legacy draft approve forbids operator
+        leg_camp = self.repo.add_campaign("Legacy Camp", "DE")
+        leg_draft = self.repo.create_draft(self.lead_id, leg_camp, "de", ["Sub"], "Body", [])
+        self.assertEqual(
+            self.client.post(f"/drafts/{leg_draft}/approve", json={"actor": "op_user"}, headers=op_headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(f"/drafts/{leg_draft}/send", headers=op_headers).status_code,
+            403,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
