@@ -133,6 +133,198 @@ class TestOutreachOrchestrator(unittest.TestCase):
             self.orchestrator.validate_transition("failed", "completed")
         self.assertIn("INVALID_STATE_TRANSITION", str(ctx.exception))
 
+    def test_save_orchestrated_lead_succeeds_on_fresh_and_legacy_migrated_db(self):
+        import sqlite3
+        from naturwell.models import CampaignRecipient, EmailDraft, OutreachReviewQueueItem
+
+        # 1. Fresh DB
+        lead_id = self.repo.add_lead(
+            LeadInput(
+                company_name="Orchestrated Atomic GmbH",
+                website_url="https://atomic-partner.de",
+                market="DE",
+                sector="Patient Coordination",
+                contact_email="kontakt@atomic-partner.de",
+                contact_name="Herr Lukas Braun",
+                evidence=[Evidence("https://atomic-partner.de", "Patientenvermittlung", "service")],
+            )
+        )
+        camp_id = self.repo.create_outreach_campaign(
+            OutreachCampaign(id=str(uuid4()), name="Atomic Save Camp", market="DE", language="de")
+        )
+        rec = CampaignRecipient(
+            id=str(uuid4()),
+            campaign_id=camp_id,
+            lead_id=lead_id,
+            email="kontakt@atomic-partner.de",
+            company_name="Orchestrated Atomic GmbH",
+            contact_name="Herr Lukas Braun",
+            status="review",
+        )
+        draft = EmailDraft(
+            id=str(uuid4()),
+            campaign_id=camp_id,
+            recipient_id=rec.id,
+            lead_id=lead_id,
+            subject="Kooperationsanfrage",
+            subject_variants=["Kooperationsanfrage", "Variante 2"],
+            selected_subject="Kooperationsanfrage",
+            body_text="Guten Tag Herr Lukas Braun, ...",
+            language="de",
+            personalization_context={"VERIFIED_FACTS": ["Patientenvermittlung"]},
+            status="generated",
+            version=1,
+        )
+        q_item = OutreachReviewQueueItem(
+            id=str(uuid4()),
+            draft_id=draft.id,
+            campaign_id=camp_id,
+            recipient_id=rec.id,
+            lead_id=lead_id,
+            priority_score=88,
+            priority_band="A",
+            status="pending_review",
+            validation_status="passed",
+            validation_issues=[],
+            assigned_to="reviewer_1",
+        )
+
+        self.repo.save_orchestrated_lead(rec, draft, q_item)
+
+        saved_rec = self.repo.get_campaign_recipient(rec.id)
+        self.assertEqual(saved_rec["email"], "kontakt@atomic-partner.de")
+        saved_draft = self.repo.get_email_draft(draft.id)
+        self.assertEqual(saved_draft["version"], 1)
+        self.assertEqual(saved_draft["selected_subject"], "Kooperationsanfrage")
+        versions = self.repo.list_email_draft_versions(draft.id)
+        self.assertEqual(len(versions), 1)
+        saved_q = self.repo.get_review_queue_item(q_item.id)
+        self.assertEqual(saved_q["priority_score"], 88)
+        self.assertEqual(saved_q["assigned_to"], "reviewer_1")
+
+        # 2. Legacy pre-Phase-5.0/6.1 SQLite DB upgraded via _migrate()
+        legacy_db_path = str(Path(self.temp.name) / "legacy_pre_v6.db")
+        raw_conn = sqlite3.connect(legacy_db_path)
+        raw_conn.executescript(
+            """
+            CREATE TABLE leads (
+                id TEXT PRIMARY KEY,
+                company_name TEXT NOT NULL,
+                website_url TEXT NOT NULL,
+                website_key TEXT NOT NULL UNIQUE,
+                market TEXT NOT NULL,
+                sector TEXT NOT NULL,
+                contact_email TEXT,
+                contact_name TEXT,
+                website_languages TEXT NOT NULL,
+                audience_language TEXT,
+                evidence TEXT NOT NULL,
+                score INTEGER,
+                status TEXT NOT NULL DEFAULT 'new',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE outreach_campaigns (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT,
+                market TEXT NOT NULL DEFAULT 'DE',
+                language TEXT NOT NULL DEFAULT 'de',
+                status TEXT NOT NULL DEFAULT 'draft',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                created_by TEXT NOT NULL DEFAULT 'operator',
+                approved_at TEXT,
+                approved_by TEXT
+            );
+            CREATE TABLE campaign_recipients (
+                id TEXT PRIMARY KEY,
+                campaign_id TEXT NOT NULL,
+                lead_id TEXT NOT NULL,
+                email TEXT NOT NULL,
+                company_name TEXT NOT NULL,
+                contact_name TEXT,
+                status TEXT NOT NULL DEFAULT 'queued',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_error TEXT
+            );
+            CREATE TABLE email_drafts (
+                id TEXT PRIMARY KEY,
+                campaign_id TEXT NOT NULL,
+                recipient_id TEXT NOT NULL UNIQUE,
+                lead_id TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                subject_variants TEXT NOT NULL DEFAULT '[]',
+                selected_subject TEXT,
+                body_text TEXT NOT NULL,
+                language TEXT NOT NULL DEFAULT 'de',
+                personalization_context TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'generated',
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                approved_at TEXT,
+                approved_by TEXT,
+                rejected_at TEXT,
+                rejected_by TEXT,
+                rejection_reason TEXT
+            );
+            """
+        )
+        raw_conn.close()
+
+        upgraded_repo = Repository(legacy_db_path)
+        try:
+            l_id = upgraded_repo.add_lead(
+                LeadInput(
+                    company_name="Legacy Upgraded GmbH",
+                    website_url="https://legacy-upgraded.de",
+                    market="DE",
+                    sector="Reha",
+                    contact_email="info@legacy-upgraded.de",
+                    evidence=[Evidence("https://legacy-upgraded.de", "Reha", "service")],
+                )
+            )
+            c_id = upgraded_repo.create_outreach_campaign(
+                OutreachCampaign(id=str(uuid4()), name="Legacy Upgraded Camp", market="DE", language="de")
+            )
+            r2 = CampaignRecipient(
+                id=str(uuid4()),
+                campaign_id=c_id,
+                lead_id=l_id,
+                email="info@legacy-upgraded.de",
+                company_name="Legacy Upgraded GmbH",
+                status="review",
+            )
+            d2 = EmailDraft(
+                id=str(uuid4()),
+                campaign_id=c_id,
+                recipient_id=r2.id,
+                lead_id=l_id,
+                subject="Legacy Sub",
+                body_text="Legacy Body",
+                language="de",
+                status="generated",
+                version=1,
+            )
+            q2 = OutreachReviewQueueItem(
+                id=str(uuid4()),
+                draft_id=d2.id,
+                campaign_id=c_id,
+                recipient_id=r2.id,
+                lead_id=l_id,
+                priority_score=75,
+                priority_band="B",
+                status="pending_review",
+                validation_status="passed",
+                validation_issues=[],
+            )
+            upgraded_repo.save_orchestrated_lead(r2, d2, q2)
+            self.assertEqual(upgraded_repo.get_email_draft(d2.id)["version"], 1)
+            self.assertEqual(upgraded_repo.get_review_queue_item(q2.id)["priority_band"], "B")
+        finally:
+            upgraded_repo.close()
+
 
 if __name__ == "__main__":
     unittest.main()

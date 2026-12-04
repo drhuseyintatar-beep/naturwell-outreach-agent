@@ -18,6 +18,7 @@ from .models import (
     EmailDraft,
     EmailDraftVersion,
     Evidence,
+    ExecutionIntent,
     LeadInput,
     OutreachCampaign,
     OutreachOrchestrationRun,
@@ -3843,48 +3844,61 @@ class Repository:
         self,
         recipient: CampaignRecipient,
         draft: EmailDraft,
-        review_item: OutreachReviewQueueItem
+        review_item: OutreachReviewQueueItem,
     ) -> None:
+        norm_email = (recipient.email or "").strip().lower()
+        if self.is_suppressed(norm_email):
+            raise ValueError(f"RECIPIENT_SUPPRESSED: {norm_email}")
+
         conn = self._connection
         cursor = conn.cursor()
+        curr_ts = now()
         try:
             cursor.execute("BEGIN IMMEDIATE")
-            
-            # 1. Recipient
+
+            cursor.execute("SELECT id FROM discovery_candidates WHERE id = ?", (recipient.lead_id,))
+            if cursor.fetchone():
+                raise ValueError("CANDIDATE_CANNOT_DIRECTLY_BECOME_RECIPIENT")
+
+            rec_created = recipient.created_at or curr_ts
+            rec_updated = recipient.updated_at or rec_created
+
+            # 1. Recipient (mapped to real campaign_recipients schema)
             cursor.execute(
                 """
                 INSERT INTO campaign_recipients (
-                    id, campaign_id, lead_id, email, company_name, contact_name,
-                    status, bounce_reason, provider_message_id, sent_at,
-                    opened_at, clicked_at, replied_at, execution_intent_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, campaign_id, lead_id, email, company_name,
+                    contact_name, status, created_at, updated_at, last_error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     recipient.id,
                     recipient.campaign_id,
                     recipient.lead_id,
-                    recipient.email,
+                    norm_email,
                     recipient.company_name,
                     recipient.contact_name,
                     recipient.status,
-                    recipient.bounce_reason,
-                    recipient.provider_message_id,
-                    recipient.sent_at,
-                    recipient.opened_at,
-                    recipient.clicked_at,
-                    recipient.replied_at,
-                    recipient.execution_intent_id,
-                )
+                    rec_created,
+                    rec_updated,
+                    recipient.last_error,
+                ),
             )
 
-            # 2. Draft
+            draft_created = draft.created_at or curr_ts
+            draft_updated = draft.updated_at or draft_created
+
+            # 2. Draft (mapped to real email_drafts schema + initial version row)
             cursor.execute(
                 """
                 INSERT INTO email_drafts (
-                    id, campaign_id, recipient_id, lead_id, subject, body_text,
-                    language, status, current_version, approved_version_id,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, campaign_id, recipient_id, lead_id, subject,
+                    subject_variants, selected_subject, body_text, language,
+                    personalization_context, status, version, created_at,
+                    updated_at, approved_at, approved_by, approved_version,
+                    approved_version_id, request_id, rejected_at, rejected_by,
+                    rejection_reason, validation_status, validation_issues
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     draft.id,
@@ -3892,25 +3906,60 @@ class Repository:
                     draft.recipient_id,
                     draft.lead_id,
                     draft.subject,
+                    json.dumps(draft.subject_variants or []),
+                    draft.selected_subject or draft.subject,
                     draft.body_text,
                     draft.language,
+                    json.dumps(draft.personalization_context or {}),
                     draft.status,
-                    draft.current_version,
+                    draft.version,
+                    draft_created,
+                    draft_updated,
+                    draft.approved_at,
+                    draft.approved_by,
+                    draft.approved_version,
                     draft.approved_version_id,
-                    draft.created_at,
-                    draft.updated_at,
-                )
+                    draft.request_id,
+                    draft.rejected_at,
+                    draft.rejected_by,
+                    draft.rejection_reason,
+                    review_item.validation_status or "passed",
+                    json.dumps(review_item.validation_issues or []),
+                ),
             )
 
-            # 3. Review Item
+            cursor.execute(
+                """
+                INSERT INTO email_draft_versions (
+                    id, draft_id, version, subject, body_text,
+                    change_summary, created_at, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid4()),
+                    draft.id,
+                    draft.version,
+                    draft.subject,
+                    draft.body_text,
+                    "Initial orchestrated draft",
+                    draft_created,
+                    "orchestrator",
+                ),
+            )
+
+            q_created = review_item.created_at or curr_ts
+            q_updated = review_item.updated_at or q_created
+
+            # 3. Review Item (all OutreachReviewQueueItem fields preserved)
             cursor.execute(
                 """
                 INSERT INTO outreach_review_queue (
                     id, draft_id, campaign_id, recipient_id, lead_id,
                     priority_score, priority_band, status,
                     validation_status, validation_issues,
+                    assigned_to, decision_by, decision_at, decision_reason,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     review_item.id,
@@ -3922,16 +3971,23 @@ class Repository:
                     review_item.priority_band,
                     review_item.status,
                     review_item.validation_status,
-                    json.dumps(review_item.validation_issues),
-                    review_item.created_at,
-                    review_item.updated_at,
-                )
+                    json.dumps(review_item.validation_issues or []),
+                    review_item.assigned_to,
+                    review_item.decision_by,
+                    review_item.decision_at,
+                    review_item.decision_reason,
+                    q_created,
+                    q_updated,
+                ),
             )
 
             conn.commit()
-        except Exception as e:
+        except sqlite3.Error:
             conn.rollback()
-            raise e
+            raise
+        except ValueError:
+            conn.rollback()
+            raise
         finally:
             cursor.close()
 
