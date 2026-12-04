@@ -975,8 +975,9 @@ def ops_ai_pilot_real(
             detail="PILOT_DISABLED: external_provider_mode, ai_provider_enabled, and live_ai_pilot_enabled must all be enabled.",
         )
 
-    # 2. Hard Limits: exactly 1 call per invocation
-    enforce_rate_limit(request, "ai_pilot_real", 10, 60)
+    # 2. Hard Limits: bounded rate per actor
+    actor_key = actor_info.get("actor") or (request.client.host if request.client else "system_admin")
+    enforce_rate_limit(bucket="ai_pilot_real", limit=10, window_seconds=60, actor=actor_key)
 
     # 3. Provider selection and configuration check
     active_provider_name = settings.ai_provider or "openai"
@@ -1282,7 +1283,8 @@ def ops_search_pilot_real(
         )
 
     # 2. Hard Limits: exactly 1 search bounded to <= 10 results
-    enforce_rate_limit(request, "search_pilot_real", 10, 60)
+    actor_key = actor_info.get("actor") or (request.client.host if request.client else "system_admin")
+    enforce_rate_limit(bucket="search_pilot_real", limit=10, window_seconds=60, actor=actor_key)
     limit = min(payload.limit, 10)
 
     # 3. Provider check
@@ -1520,7 +1522,8 @@ def ops_provider_probe(
     actor_info: dict[str, Any] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
 ) -> ProviderProbeResponse:
     # Dedicated single probe with explicit operator action
-    enforce_rate_limit(request, f"provider_probe:{provider}", 5, 60)
+    actor_key = actor_info.get("actor") or (request.client.host if request.client else "system_admin")
+    enforce_rate_limit(bucket=f"provider_probe:{provider}", limit=5, window_seconds=60, actor=actor_key)
     category = payload.category.lower()
     started_at_ts = time.time()
     req_id = get_request_id()

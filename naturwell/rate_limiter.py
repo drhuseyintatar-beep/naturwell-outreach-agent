@@ -90,24 +90,50 @@ def enforce_rate_limit(
     bucket: str,
     limit: int,
     window_seconds: int = 60,
-    key_func: Callable[[Request], str] | None = None,
+    *,
     key: str | None = None,
     actor: str | None = None,
-) -> Any:
+) -> None:
     """
-    Enforce rate limits on endpoints.
-    Can be used both as a direct helper: `enforce_rate_limit(bucket="...", actor=..., limit=...)`
-    and as a FastAPI dependency: `Depends(enforce_rate_limit(...))`.
+    Immediately enforce rate limits for a specific bucket and actor/key.
+    Raises TypeError if bucket/limit types are invalid or neither key nor actor is provided,
+    preventing accidental no-op calls.
     """
-    target_key = key or actor
-    if target_key is not None:
-        return check_and_enforce_rate_limit(bucket, target_key, limit, window_seconds)
+    if not isinstance(bucket, str) or not bucket.strip():
+        raise TypeError("enforce_rate_limit requires a non-empty string 'bucket'.")
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise TypeError("enforce_rate_limit requires an integer 'limit'.")
+    if isinstance(window_seconds, bool) or not isinstance(window_seconds, int):
+        raise TypeError("enforce_rate_limit requires an integer 'window_seconds'.")
+
+    target_key = (key or actor or "").strip()
+    if not target_key:
+        raise TypeError(
+            "enforce_rate_limit requires a non-empty 'actor' or 'key' keyword argument "
+            "(use rate_limit_dependency(...) for FastAPI Depends)."
+        )
+    check_and_enforce_rate_limit(bucket, target_key, limit, window_seconds)
+
+
+def rate_limit_dependency(
+    bucket: str,
+    limit: int,
+    window_seconds: int = 60,
+    key_func: Callable[[Request], str] | None = None,
+) -> Callable[[Request], None]:
+    """FastAPI dependency factory enforcing sliding-window rate limits per actor/client."""
+    if not isinstance(bucket, str) or not bucket.strip():
+        raise TypeError("rate_limit_dependency requires a non-empty string 'bucket'.")
 
     def dependency(request: Request) -> None:
         if key_func is not None:
             k = key_func(request)
         else:
-            k = request.headers.get("X-Actor-Name") or request.headers.get("X-User") or (request.client.host if request.client else "unknown")
+            k = (
+                request.headers.get("X-Actor-Name")
+                or request.headers.get("X-User")
+                or (request.client.host if request.client else "unknown")
+            )
         check_and_enforce_rate_limit(bucket, k, limit, window_seconds)
 
     return dependency
