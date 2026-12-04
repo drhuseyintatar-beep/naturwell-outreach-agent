@@ -134,6 +134,9 @@ export function formatHttpError(status: number, detail?: string): string {
   switch (status) {
     case 400:
       return detail || "Invalid request. Please check input parameters.";
+    case 401:
+    case 403:
+      return detail || "Forbidden: Insufficient role permissions.";
     case 404:
       return detail || "The requested resource was not found.";
     case 409:
@@ -956,6 +959,17 @@ export async function getOrchestrationRun(
   return res.json();
 }
 
+async function extractErrorDetail(res: Response): Promise<string | undefined> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === "string") return body.detail;
+    if (body?.error && typeof body.error.message === "string") return body.error.message;
+  } catch {
+    // ignore non-JSON error body
+  }
+  return undefined;
+}
+
 export async function listReviewQueue(
   status?: string,
   campaignId?: string,
@@ -971,11 +985,9 @@ export async function listReviewQueue(
     method: "GET",
     headers: {
       "Content-Type": "application/json",
-      "X-Actor-Role": "admin",
-      "X-Actor-Id": "operator",
     },
   });
-  if (!res.ok) throw new Error(formatHttpError(res.status));
+  if (!res.ok) throw new Error(formatHttpError(res.status, await extractErrorDetail(res)));
   return res.json();
 }
 
@@ -987,11 +999,9 @@ export async function getReviewQueueItem(
     method: "GET",
     headers: {
       "Content-Type": "application/json",
-      "X-Actor-Role": "admin",
-      "X-Actor-Id": "operator",
     },
   });
-  if (!res.ok) throw new Error(formatHttpError(res.status));
+  if (!res.ok) throw new Error(formatHttpError(res.status, await extractErrorDetail(res)));
   return res.json();
 }
 
@@ -1005,11 +1015,11 @@ export async function approveReviewQueueItem(
     headers: {
       "Content-Type": "application/json",
       "X-Actor-Role": "reviewer",
-      "X-Actor-Id": "reviewer-1",
+      "X-Actor-Name": "reviewer-1",
     },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(formatHttpError(res.status));
+  if (!res.ok) throw new Error(formatHttpError(res.status, await extractErrorDetail(res)));
   return res.json();
 }
 
@@ -1023,11 +1033,11 @@ export async function rejectReviewQueueItem(
     headers: {
       "Content-Type": "application/json",
       "X-Actor-Role": "reviewer",
-      "X-Actor-Id": "reviewer-1",
+      "X-Actor-Name": "reviewer-1",
     },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(formatHttpError(res.status));
+  if (!res.ok) throw new Error(formatHttpError(res.status, await extractErrorDetail(res)));
   return res.json();
 }
 

@@ -37,9 +37,13 @@ class ControlCenterApp {
     this.selectedDraft = null;
     this.selectedDraftVersions = [];
 
-    // State: Audit
+    // State: Audit & Review Queue
     this.auditLogs = [];
     this.workspaceSummary = null;
+    this.reviewQueueItems = [];
+    this.reviewQueueStatusFilter = '';
+    this.reviewQueueCampaignFilter = '';
+    this.reviewQueueRole = '';
 
     this.selectedCandidate = null;
     this.selectedRun = null;
@@ -325,6 +329,32 @@ class ControlCenterApp {
     if (btnStudioSimulate) {
       btnStudioSimulate.addEventListener('click', () => this.handleStudioSimulateSingleSend());
     }
+
+    // Review Queue controls
+    const rqStatus = document.getElementById('review-queue-filter-status');
+    if (rqStatus) {
+      rqStatus.addEventListener('change', (e) => {
+        this.reviewQueueStatusFilter = e.target.value;
+        this.loadReviewQueue();
+      });
+    }
+    const rqCamp = document.getElementById('review-queue-filter-campaign');
+    if (rqCamp) {
+      rqCamp.addEventListener('change', (e) => {
+        this.reviewQueueCampaignFilter = e.target.value;
+        this.loadReviewQueue();
+      });
+    }
+    const rqRole = document.getElementById('review-queue-role-select');
+    if (rqRole) {
+      rqRole.addEventListener('change', (e) => {
+        this.reviewQueueRole = e.target.value;
+      });
+    }
+    const btnRqRefresh = document.getElementById('btn-review-queue-refresh');
+    if (btnRqRefresh) {
+      btnRqRefresh.addEventListener('click', () => this.loadReviewQueue());
+    }
   }
 
   switchTab(tabId) {
@@ -339,6 +369,10 @@ class ControlCenterApp {
     if (tabId === 'tab-leads') this.loadLeads();
     if (tabId === 'tab-campaigns') this.loadCampaigns();
     if (tabId === 'tab-orchestrator') this.loadOrchestration();
+    if (tabId === 'tab-review-queue') {
+      this.populateReviewQueueCampaignDropdown();
+      this.loadReviewQueue();
+    }
     if (tabId === 'tab-drafts') this.populateStudioCampaignDropdown();
     if (tabId === 'tab-ops') this.loadOpsHealth();
     if (tabId === 'tab-governance') {
@@ -355,6 +389,7 @@ class ControlCenterApp {
       this.loadLeads(),
       this.loadCampaigns(),
       this.loadOrchestrationRuns(),
+      this.loadReviewQueue(),
       this.loadAuditLogs(),
     ]);
     this.updateGlobalMetrics();
@@ -1651,15 +1686,161 @@ class ControlCenterApp {
     setTimeout(() => toast.remove(), 4000);
   }
 
-  formatHttpError(status) {
+  formatHttpError(status, detail) {
+    if (detail && typeof detail === 'string') {
+      const lower = detail.toLowerCase();
+      if (!lower.includes('secret') && !lower.includes('password') && !lower.includes('traceback')) {
+        return detail;
+      }
+    }
     switch (status) {
       case 400: return 'Invalid request parameters.';
+      case 401:
+      case 403: return 'Forbidden: Insufficient role permissions.';
       case 404: return 'Requested record not found.';
       case 409: return 'Conflict: Resource state has changed.';
       case 422: return 'Invalid input values.';
       case 429: return 'Rate limit exceeded. Please try again.';
       case 500:
       default: return 'Server error. Please check the audit log.';
+    }
+  }
+
+  getActorHeaders(extra = {}) {
+    const headers = { ...extra };
+    const role = this.reviewQueueRole || (typeof localStorage !== 'undefined' ? localStorage.getItem('naturwell_actor_role') : '') || '';
+    const actorName = (typeof localStorage !== 'undefined' ? localStorage.getItem('naturwell_actor_name') : '') || '';
+    if (role) headers['X-Actor-Role'] = role;
+    if (actorName) headers['X-Actor-Name'] = actorName;
+    return headers;
+  }
+
+  async extractErrorDetail(res) {
+    try {
+      const data = await res.json();
+      if (data && typeof data.detail === 'string') return data.detail;
+      if (data?.error && typeof data.error.message === 'string') return data.error.message;
+    } catch (_) {
+      // ignore non-JSON body
+    }
+    return undefined;
+  }
+
+  populateReviewQueueCampaignDropdown() {
+    const select = document.getElementById('review-queue-filter-campaign');
+    if (!select) return;
+    const prev = this.reviewQueueCampaignFilter || select.value || '';
+    select.innerHTML = '<option value="">All Campaigns</option>';
+    this.campaigns.forEach(c => {
+      const sel = c.id === prev ? ' selected' : '';
+      select.innerHTML += `<option value="${this.escapeHtml(c.id)}"${sel}>${this.escapeHtml(c.name)} (${this.escapeHtml(c.market)})</option>`;
+    });
+  }
+
+  async loadReviewQueue() {
+    const tbody = document.getElementById('review-queue-table-body');
+    const countInfo = document.getElementById('review-queue-count-info');
+    if (!tbody) return;
+    try {
+      const params = new URLSearchParams({ limit: '50', offset: '0' });
+      if (this.reviewQueueStatusFilter) params.set('status', this.reviewQueueStatusFilter);
+      if (this.reviewQueueCampaignFilter) params.set('campaign_id', this.reviewQueueCampaignFilter);
+
+      const res = await fetch(`/outreach/review-queue?${params.toString()}`, {
+        headers: this.getActorHeaders(),
+      });
+      if (!res.ok) {
+        const detail = await this.extractErrorDetail(res);
+        throw new Error(this.formatHttpError(res.status, detail));
+      }
+      const data = await res.json();
+      this.reviewQueueItems = data.items || [];
+      if (countInfo) countInfo.textContent = `${this.reviewQueueItems.length} item(s)`;
+      this.renderReviewQueueTable();
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${this.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  renderReviewQueueTable() {
+    const tbody = document.getElementById('review-queue-table-body');
+    if (!tbody) return;
+    if (!this.reviewQueueItems.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">No review queue items found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = this.reviewQueueItems.map(item => {
+      const issues = Array.isArray(item.validation_issues) ? item.validation_issues : [];
+      const valBadge = item.validation_status === 'passed'
+        ? '<span class="badge badge-completed">passed</span>'
+        : `<span class="badge badge-rejected" title="${this.escapeHtml(issues.join('; '))}">${this.escapeHtml(item.validation_status)}</span>`;
+      const canApprove = item.status === 'pending_review' && item.validation_status === 'passed';
+      const canReject = item.status === 'pending_review' || item.status === 'validation_failed';
+      const decisionInfo = item.decision_by
+        ? `${this.escapeHtml(item.decision_by)}${item.decision_reason ? ': ' + this.escapeHtml(item.decision_reason) : ''}`
+        : '-';
+
+      return `
+        <tr>
+          <td><span class="tag font-bold">Band ${this.escapeHtml(item.priority_band)} (${item.priority_score})</span></td>
+          <td class="font-mono text-xs">${this.escapeHtml(item.draft_id.substring(0, 8))}...</td>
+          <td class="font-mono text-xs">${this.escapeHtml(item.campaign_id.substring(0, 8))}...</td>
+          <td>${valBadge}</td>
+          <td>${this.renderStatusBadge(item.status)}</td>
+          <td class="text-xs">${decisionInfo}</td>
+          <td class="text-xs text-muted">${this.formatDate(item.updated_at || item.created_at)}</td>
+          <td>
+            <div class="flex gap-2">
+              <button class="btn btn-sm btn-primary" ${canApprove ? '' : 'disabled'} onclick="app.approveReviewQueueItem('${this.escapeHtml(item.id)}')">Approve</button>
+              <button class="btn btn-sm btn-danger" ${canReject ? '' : 'disabled'} onclick="app.rejectReviewQueueItem('${this.escapeHtml(item.id)}')">Reject</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async approveReviewQueueItem(itemId, reason = 'Approved via Review Queue') {
+    try {
+      const res = await fetch(`/outreach/review-queue/${encodeURIComponent(itemId)}/approve`, {
+        method: 'POST',
+        headers: this.getActorHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ reason }),
+      });
+      if (!res.ok) {
+        const detail = await this.extractErrorDetail(res);
+        throw new Error(this.formatHttpError(res.status, detail));
+      }
+      this.showToast('Review queue draft approved (no email sent)', 'success');
+      await Promise.all([this.loadReviewQueue(), this.loadAuditLogs()]);
+    } catch (err) {
+      this.showToast(err.message, 'danger');
+    }
+  }
+
+  async rejectReviewQueueItem(itemId, reason = null) {
+    let finalReason = reason;
+    if (!finalReason) {
+      finalReason = typeof window !== 'undefined' && typeof window.prompt === 'function'
+        ? window.prompt('Enter rejection reason:', 'REJECTED_IN_REVIEW_QUEUE')
+        : 'REJECTED_IN_REVIEW_QUEUE';
+      if (finalReason === null) return;
+    }
+    try {
+      const res = await fetch(`/outreach/review-queue/${encodeURIComponent(itemId)}/reject`, {
+        method: 'POST',
+        headers: this.getActorHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ reason: finalReason || 'REJECTED_IN_REVIEW_QUEUE' }),
+      });
+      if (!res.ok) {
+        const detail = await this.extractErrorDetail(res);
+        throw new Error(this.formatHttpError(res.status, detail));
+      }
+      this.showToast('Review queue draft rejected', 'info');
+      await Promise.all([this.loadReviewQueue(), this.loadAuditLogs()]);
+    } catch (err) {
+      this.showToast(err.message, 'danger');
     }
   }
 

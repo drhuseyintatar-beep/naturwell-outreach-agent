@@ -126,6 +126,69 @@ class ControlCenterApiTests(unittest.TestCase):
         cand_after = self.repo.get_candidate(cid)
         self.assertEqual(cand_after["status"], "promoted")
 
+    # 7. Review Queue UI wiring & RBAC interaction (B8)
+    def test_07_control_center_wires_review_queue_tab_and_endpoints_with_rbac(self) -> None:
+        from naturwell.models import LeadInput, OutreachCampaign
+        from naturwell.outreach_orchestrator import OutreachOrchestrator
+
+        html_res = self.client.get("/control-center")
+        self.assertEqual(html_res.status_code, 200)
+        self.assertIn('data-tab="tab-review-queue"', html_res.text)
+        self.assertIn('id="tab-review-queue"', html_res.text)
+        self.assertIn('id="review-queue-table-body"', html_res.text)
+
+        js_res = self.client.get("/static/app.js")
+        self.assertEqual(js_res.status_code, 200)
+        self.assertIn("/outreach/review-queue", js_res.text)
+        self.assertIn("loadReviewQueue", js_res.text)
+        self.assertIn("approveReviewQueueItem", js_res.text)
+        self.assertIn("rejectReviewQueueItem", js_res.text)
+
+        # End-to-end API flow matching the UI calls with RBAC enforcement
+        lead_id = self.repo.add_lead(
+            LeadInput(
+                company_name="UI Queue Klinik GmbH",
+                website_url="https://ui-queue-klinik.de",
+                market="DE",
+                sector="Rehabilitation",
+                contact_email="kontakt@ui-queue-klinik.de",
+                evidence=[Evidence("https://ui-queue-klinik.de", "Patientenvermittlung", "service")],
+            )
+        )
+        self.repo.update_lead_score(lead_id, 86, ["Qualified"])
+        camp_id = self.repo.create_outreach_campaign(
+            OutreachCampaign(id=str(uuid4()), name="UI Queue Campaign", market="DE", language="de")
+        )
+        orch = OutreachOrchestrator(self.repo)
+        orch.orchestrate(campaign_id=camp_id, lead_ids=[lead_id], is_dry_run=False)
+
+        op_headers = {"X-Actor-Role": "operator", "X-Actor-Name": "ui_op"}
+        rev_headers = {"X-Actor-Role": "reviewer", "X-Actor-Name": "ui_rev"}
+
+        # Operator can list review queue (AUDIT_READ)
+        list_res = self.client.get(f"/outreach/review-queue?campaign_id={camp_id}", headers=op_headers)
+        self.assertEqual(list_res.status_code, 200)
+        items = list_res.json()["items"]
+        self.assertEqual(len(items), 1)
+        item_id = items[0]["id"]
+
+        # Operator is forbidden from approving (403)
+        forbid_res = self.client.post(
+            f"/outreach/review-queue/{item_id}/approve",
+            json={"reason": "Operator attempt"},
+            headers=op_headers,
+        )
+        self.assertEqual(forbid_res.status_code, 403)
+
+        # Reviewer approves cleanly (200)
+        ok_res = self.client.post(
+            f"/outreach/review-queue/{item_id}/approve",
+            json={"reason": "Approved in Review Queue UI"},
+            headers=rev_headers,
+        )
+        self.assertEqual(ok_res.status_code, 200)
+        self.assertEqual(ok_res.json()["status"], "approved")
+
 
 if __name__ == "__main__":
     unittest.main()

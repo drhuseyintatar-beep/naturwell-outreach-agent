@@ -81,6 +81,7 @@
       <button class="tab-btn" data-tab="tab-leads">Leads</button>
       <button class="tab-btn" data-tab="tab-campaigns">Outreach Campaigns</button>
       <button class="tab-btn" data-tab="tab-orchestrator">Outreach Orchestrator</button>
+      <button class="tab-btn" data-tab="tab-review-queue">Review Queue</button>
       <button class="tab-btn" data-tab="tab-drafts">Draft Review Studio</button>
       <button class="tab-btn" data-tab="tab-governance">Execution Governance</button>
       <button class="tab-btn" data-tab="tab-audit">Audit Log</button>
@@ -348,7 +349,7 @@
                 <div class="flex gap-2 mt-3">
                   <button type="button" class="btn btn-secondary" onclick="app.runOrchestrator(true)">DRY RUN</button>
                   <button type="button" class="btn btn-primary" onclick="app.runOrchestrator(false)">START ORCHESTRATION</button>
-                  <button type="button" class="btn btn-success" onclick="app.switchTab('tab-drafts')">VIEW REVIEW QUEUE</button>
+                  <button type="button" class="btn btn-success" onclick="app.switchTab('tab-review-queue')">VIEW REVIEW QUEUE</button>
                 </div>
               </form>
             </div>
@@ -400,6 +401,64 @@
                 </thead>
                 <tbody id="orchestrate-runs-table-body">
                   <tr><td colspan="8" class="text-center py-4 text-muted">No runs found.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Prioritized Human Review Queue Tab (Phase 6.1) -->
+      <section id="tab-review-queue" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header flex-wrap gap-2">
+            <div class="filter-group">
+              <label for="review-queue-filter-status">Status:</label>
+              <select id="review-queue-filter-status" class="form-control">
+                <option value="">All Statuses</option>
+                <option value="pending_review">Pending Review</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="validation_failed">Validation Failed</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="review-queue-filter-campaign">Campaign:</label>
+              <select id="review-queue-filter-campaign" class="form-control">
+                <option value="">All Campaigns</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="review-queue-role-select">Actor Role:</label>
+              <select id="review-queue-role-select" class="form-control">
+                <option value="">(Session Default)</option>
+                <option value="reviewer">Reviewer</option>
+                <option value="operator">Operator</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div class="pagination-controls ml-auto">
+              <span id="review-queue-count-info" class="text-sm text-muted">0 items</span>
+              <button id="btn-review-queue-refresh" class="btn btn-sm btn-secondary">Refresh Queue</button>
+            </div>
+          </div>
+          <div class="panel-body p-0">
+            <div class="table-responsive">
+              <table class="data-table" id="table-review-queue">
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Draft ID</th>
+                    <th>Campaign ID</th>
+                    <th>Validation</th>
+                    <th>Queue Status</th>
+                    <th>Decision</th>
+                    <th>Updated</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="review-queue-table-body">
+                  <tr><td colspan="8" class="text-center py-4 text-muted">Loading review queue...</td></tr>
                 </tbody>
               </table>
             </div>

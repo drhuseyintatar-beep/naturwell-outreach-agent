@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  approveReviewQueueItem,
   canApproveDraft,
   canSimulateSend,
   formatHttpError,
+  listReviewQueue,
+  rejectReviewQueueItem,
   type CampaignRecipient,
   type CampaignSummary,
   type EmailDraft,
@@ -232,6 +235,65 @@ describe("Outreach Campaign & Draft Review Studio UI Logic", () => {
 
     expect(aiDraft.personalization_context.VERIFIED_FACTS).toContain("Koordination von Patientenaufenthalten");
     expect(aiDraft.personalization_context.GENERATED_INFERENCE).toContain("Istanbul");
+  });
+
+  // 13. Phase 6.1 (B8): Review Queue client list, approve, reject & RBAC 403 error surfacing
+  it("13. wires Review Queue list, approve, reject and surfaces 403 RBAC errors", async () => {
+    const sampleItem = {
+      id: "rq-1",
+      draft_id: "draft-001",
+      campaign_id: "camp-001",
+      recipient_id: "rec-001",
+      lead_id: "lead-001",
+      priority_score: 88,
+      priority_band: "A",
+      status: "pending_review",
+      validation_status: "passed",
+      validation_issues: [],
+    };
+
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ items: [sampleItem], count: 1 }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ ...sampleItem, status: "approved", decision_by: "reviewer-1" }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ ...sampleItem, status: "rejected", decision_reason: "Tone mismatch" }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 403,
+          json: async () => ({ detail: "FORBIDDEN: Role 'operator' does not possess permission 'DRAFT_APPROVE'" }),
+        } as Response);
+
+      const listed = await listReviewQueue("pending_review", "camp-001");
+      expect(listed.count).toBe(1);
+      expect(listed.items[0].priority_band).toBe("A");
+
+      const approved = await approveReviewQueueItem("rq-1", { reason: "Verified" });
+      expect(approved.status).toBe("approved");
+
+      const rejected = await rejectReviewQueueItem("rq-1", { reason: "Tone mismatch" });
+      expect(rejected.status).toBe("rejected");
+
+      await expect(approveReviewQueueItem("rq-1", { reason: "Denied" })).rejects.toThrow(/FORBIDDEN/);
+      expect(formatHttpError(403, "FORBIDDEN: Role 'operator' does not possess permission 'DRAFT_APPROVE'")).toContain(
+        "FORBIDDEN"
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
 
