@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import enum
 import json
+import re
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -31,6 +32,30 @@ class ProviderErrorCode(str, enum.Enum):
     PROVIDER_UNKNOWN_ERROR = "PROVIDER_UNKNOWN_ERROR"
 
 
+def sanitize_provider_message(message: str) -> str:
+    """Strip secrets, tokens, URL query strings, userinfo, and PII emails from provider error messages."""
+    if not message:
+        return "Provider error"
+    text = str(message)
+    # Strip URL userinfo and query strings / fragments
+    text = re.sub(r"(https?://)[^/@\s]+@", r"\1[REDACTED]@", text, flags=re.IGNORECASE)
+    text = re.sub(r"(https?://[^\s?#'\"]+)\?[^\s#'\"]*", r"\1?[REDACTED]", text, flags=re.IGNORECASE)
+    # Strip Bearer / Basic auth headers
+    text = re.sub(r"\b(Bearer|Basic)\s+[A-Za-z0-9\-\._~\+\/=]+", r"\1 [REDACTED]", text, flags=re.IGNORECASE)
+    # Strip key=value / token=value style secrets
+    text = re.sub(
+        r"\b(api[_-]?key|access[_-]?token|token|secret|password|authorization|key)\s*([:=])\s*[^\s,&'\"]+",
+        r"\1\2[REDACTED]",
+        text,
+        flags=re.IGNORECASE,
+    )
+    # Strip sk-... / key-... API key prefixes
+    text = re.sub(r"\bsk-[A-Za-z0-9_\-]{6,}", "[REDACTED]", text)
+    # Strip PII email addresses
+    text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[REDACTED_EMAIL]", text)
+    return text
+
+
 class ProviderException(Exception):
     def __init__(
         self,
@@ -39,13 +64,19 @@ class ProviderException(Exception):
         status_code: int = 502,
         retryable: bool = False,
         details: dict[str, Any] | None = None,
+        sanitized_message: str | None = None,
     ):
-        super().__init__(message)
         self.code = code.value if hasattr(code, "value") else str(code)
         self.message = message
+        self._sanitized_message = sanitize_provider_message(sanitized_message if sanitized_message is not None else message)
+        super().__init__(self._sanitized_message)
         self.status_code = status_code
         self.retryable = retryable
-        self.details = details or {}
+        self.details = redact_sensitive_data(details or {})
+
+    @property
+    def sanitized_message(self) -> str:
+        return self._sanitized_message
 
 
 @dataclass

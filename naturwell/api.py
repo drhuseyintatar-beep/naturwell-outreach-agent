@@ -304,6 +304,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 @app.exception_handler(ProviderException)
 async def provider_exception_handler(request: Request, exc: ProviderException) -> JSONResponse:
     req_id = get_request_id()
+    safe_msg = exc.sanitized_message
     logger.warning(
         event="provider_error",
         component="api",
@@ -311,16 +312,16 @@ async def provider_exception_handler(request: Request, exc: ProviderException) -
         entity_type="provider_error",
         entity_id=exc.code,
         request_id=req_id,
-        details={"status_code": exc.status_code, "retryable": exc.retryable, "message": exc.message},
+        details={"status_code": exc.status_code, "retryable": exc.retryable, "message": safe_msg},
     )
     headers = {"X-Request-ID": req_id}
     error_payload = {
         "error": {
             "code": exc.code,
-            "message": exc.message,
+            "message": safe_msg,
             "request_id": req_id,
         },
-        "detail": exc.message,
+        "detail": safe_msg,
     }
     return JSONResponse(status_code=exc.status_code, content=error_payload, headers=headers)
 
