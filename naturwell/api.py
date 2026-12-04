@@ -169,17 +169,24 @@ settings = Settings.from_environment()
 repo = Repository(settings.database_path)
 mailer = OutboundMailer(repo, settings)
 qualification_engine = QualificationEngine(repo)
-discovery_adapter = get_discovery_adapter(settings, repo)
+discovery_adapter = get_discovery_adapter(
+    adapter_type=settings.discovery_adapter_default,
+    settings=settings,
+)
 ai_provider = get_ai_outreach_provider(settings, repo)
 idempotency_engine = IdempotencyEngine(repo)
 outreach_orchestrator = OutreachOrchestrator(repo, ai_provider)
 
 
 def set_repository(new_repo: Repository) -> None:
-    global repo, mailer, qualification_engine, idempotency_engine, ai_provider, outreach_orchestrator
+    global repo, mailer, qualification_engine, discovery_adapter, idempotency_engine, ai_provider, outreach_orchestrator
     repo = new_repo
     mailer = OutboundMailer(repo, settings)
     qualification_engine = QualificationEngine(repo)
+    discovery_adapter = get_discovery_adapter(
+        adapter_type=settings.discovery_adapter_default,
+        settings=settings,
+    )
     idempotency_engine = IdempotencyEngine(repo)
     ai_provider = get_ai_outreach_provider(settings, repo)
     outreach_orchestrator = OutreachOrchestrator(repo, ai_provider)
@@ -1288,8 +1295,15 @@ def ops_search_pilot_real(
     enforce_rate_limit(bucket="search_pilot_real", limit=10, window_seconds=60, actor=actor_key)
     limit = min(payload.limit, 10)
 
-    # 3. Provider check
-    active_search_provider_name = settings.search_provider or "mock"
+    # 3. Provider check & explicit fail-closed validation when non-mock provider is selected
+    active_search_provider_name = (settings.search_provider or "mock").strip().lower()
+    if active_search_provider_name != "mock" and (not settings.search_api_key or not settings.search_api_key.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"PROVIDER_NOT_CONFIGURED: External search provider '{active_search_provider_name}' requires NATURWELL_SEARCH_API_KEY.",
+        )
+
+    adapter_type_used = "mock" if active_search_provider_name == "mock" else "live"
 
     # 4. Check Circuit Breaker
     cb = registry.get_circuit_breaker("search", active_search_provider_name)
@@ -1312,6 +1326,7 @@ def ops_search_pilot_real(
         actor=actor_info.get("actor", "system_admin"),
         details=json.dumps({
             "provider": active_search_provider_name,
+            "adapter_type": adapter_type_used,
             "query": payload.query,
             "market": payload.market,
             "limit": limit,
@@ -1322,7 +1337,21 @@ def ops_search_pilot_real(
 
     try:
         # Search Provider -> SSRF -> RobotsGuard -> SafeHttpFetcher -> EvidenceScraper -> QualificationEngine -> DiscoveryCandidate
-        candidates = discovery_adapter.discover(
+        if adapter_type_used == "live":
+            from .discovery import get_search_gateway
+            search_gw = get_search_gateway(settings, repo)
+            pilot_adapter = get_discovery_adapter(
+                adapter_type="live",
+                settings=settings,
+                search_provider=search_gw,
+            )
+        else:
+            pilot_adapter = get_discovery_adapter(
+                adapter_type="mock",
+                settings=settings,
+            )
+
+        candidates = pilot_adapter.discover(
             query=payload.query,
             market=payload.market,
             limit=limit,
@@ -1468,6 +1497,7 @@ def ops_search_pilot_real(
             validation_status="qualified" if accepted_count > 0 else "none_qualified",
             error_code=None,
             details={
+                "adapter_type": adapter_type_used,
                 "query": payload.query,
                 "market": payload.market,
                 "accepted_count": accepted_count,
@@ -1484,6 +1514,7 @@ def ops_search_pilot_real(
         actor=actor_info.get("actor", "system_admin"),
         details=json.dumps({
             "provider": active_search_provider_name,
+            "adapter_type": adapter_type_used,
             "query": payload.query,
             "market": payload.market,
             "result_count": len(candidates),
@@ -1499,6 +1530,7 @@ def ops_search_pilot_real(
     return RealSearchPilotResponse(
         status="success",
         provider=active_search_provider_name,
+        adapter_type=adapter_type_used,
         query=payload.query,
         market=payload.market,
         result_count=len(candidates),

@@ -857,6 +857,7 @@ class RealSearchPilotRequest(BaseModel):
 class RealSearchPilotResponse(BaseModel):
     status: str
     provider: str
+    adapter_type: str = "mock"
     query: str
     market: str
     result_count: int

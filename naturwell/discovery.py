@@ -805,7 +805,13 @@ def get_discovery_adapter(
     fetcher: SafeHttpFetcher | None = None,
 ) -> DiscoveryAdapter:
     """Factory creating either MockPublicDirectoryAdapter or LiveWebDiscoveryAdapter with safe settings."""
-    if adapter_type == "live":
+    if not isinstance(adapter_type, str):
+        raise TypeError(
+            f"get_discovery_adapter expected 'adapter_type' as str, got {type(adapter_type).__name__}. "
+            "Pass keyword arguments: get_discovery_adapter(adapter_type=..., settings=...)."
+        )
+    normalized_type = adapter_type.strip().lower()
+    if normalized_type == "live":
         if search_provider is None:
             p_type = getattr(settings, "search_provider", "mock") if settings else "mock"
             search_provider = get_search_provider(p_type, settings=settings)
