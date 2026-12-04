@@ -1643,14 +1643,20 @@ def outreach_orchestrate_dry_run(
     actor_info: dict[str, Any] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
 ) -> OrchestrationDryRunResponse:
     actor = actor_info.get("actor", "operator")
-    run = outreach_orchestrator.orchestrate(
-        campaign_id=payload.campaign_id,
-        lead_ids=payload.lead_ids if payload.lead_ids else None,
-        is_dry_run=True,
-        actor=actor,
-        generate_ai_drafts=payload.generate_mock_drafts,
-        max_items=payload.max_items,
-    )
+    try:
+        run = outreach_orchestrator.orchestrate(
+            campaign_id=payload.campaign_id,
+            lead_ids=payload.lead_ids if payload.lead_ids else None,
+            is_dry_run=True,
+            actor=actor,
+            generate_ai_drafts=payload.generate_mock_drafts,
+            max_items=payload.max_items,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except KeyError as ke:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ke.args[0] if ke.args else ke))
+
     metrics = run.metrics or {}
     return OrchestrationDryRunResponse(
         status=run.status,
@@ -1671,14 +1677,20 @@ def outreach_orchestrate(
     actor_info: dict[str, Any] = Depends(require_permission(Permission.CAMPAIGN_MANAGE)),
 ) -> OrchestrationRunResponse:
     actor = actor_info.get("actor", "operator")
-    run = outreach_orchestrator.orchestrate(
-        campaign_id=payload.campaign_id,
-        lead_ids=payload.lead_ids if payload.lead_ids else None,
-        is_dry_run=False,
-        actor=actor,
-        generate_ai_drafts=payload.generate_ai_drafts,
-        max_items=payload.max_items,
-    )
+    try:
+        run = outreach_orchestrator.orchestrate(
+            campaign_id=payload.campaign_id,
+            lead_ids=payload.lead_ids if payload.lead_ids else None,
+            is_dry_run=False,
+            actor=actor,
+            generate_ai_drafts=payload.generate_ai_drafts,
+            max_items=payload.max_items,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except KeyError as ke:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ke.args[0] if ke.args else ke))
+
     return OrchestrationRunResponse(
         id=run.id,
         status=run.status,

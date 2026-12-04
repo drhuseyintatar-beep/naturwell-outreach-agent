@@ -325,6 +325,51 @@ class TestOutreachOrchestrator(unittest.TestCase):
         finally:
             upgraded_repo.close()
 
+    def test_orchestrate_without_campaign_id_fails_explicitly_instead_of_silent_skip(self):
+        from fastapi.testclient import TestClient
+        import naturwell.api as api_module
+
+        lead_id = self.repo.add_lead(
+            LeadInput(
+                company_name="No Campaign Skip Test GmbH",
+                website_url="https://no-camp-skip.de",
+                market="DE",
+                sector="Rehabilitation",
+                contact_email="kontakt@no-camp-skip.de",
+                evidence=[Evidence("https://no-camp-skip.de", "Reha", "service")],
+            )
+        )
+        self.repo.update_lead_score(lead_id, 85, ["Qualified"])
+
+        # 1. Direct orchestrator call without campaign_id must raise ValueError (not silently skip)
+        with self.assertRaises(ValueError) as ctx:
+            self.orchestrator.orchestrate(campaign_id=None, lead_ids=[lead_id], is_dry_run=False)
+        self.assertIn("CAMPAIGN_ID_REQUIRED", str(ctx.exception))
+
+        # 2. API endpoints must return 400 CAMPAIGN_ID_REQUIRED when campaign_id is omitted/blank
+        orig_repo = api_module.repo
+        api_module.set_repository(self.repo)
+        client = TestClient(api_module.app)
+        headers = {"X-Actor-Role": "operator", "X-Actor-Name": "op_1"}
+        try:
+            res_real = client.post("/outreach/orchestrate", json={"lead_ids": [lead_id]}, headers=headers)
+            self.assertEqual(res_real.status_code, 400)
+            self.assertIn("CAMPAIGN_ID_REQUIRED", res_real.json()["detail"])
+
+            res_dry = client.post("/outreach/orchestrate/dry-run", json={"lead_ids": [lead_id]}, headers=headers)
+            self.assertEqual(res_dry.status_code, 400)
+            self.assertIn("CAMPAIGN_ID_REQUIRED", res_dry.json()["detail"])
+
+            res_missing = client.post(
+                "/outreach/orchestrate",
+                json={"campaign_id": "missing-campaign-id", "lead_ids": [lead_id]},
+                headers=headers,
+            )
+            self.assertEqual(res_missing.status_code, 404)
+            self.assertIn("CAMPAIGN_NOT_FOUND", res_missing.json()["detail"])
+        finally:
+            api_module.set_repository(orig_repo)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2151,7 +2151,7 @@ class ControlCenterApp {
   populateOrchestratorCampaignDropdown() {
     const select = document.getElementById('orchestration-campaign');
     if (!select) return;
-    select.innerHTML = '<option value="">(All Qualified Leads)</option>';
+    select.innerHTML = '<option value="">Select a campaign...</option>';
     this.campaigns.forEach(c => {
       select.innerHTML += `<option value="${c.id}">${this.escapeHtml(c.name)} (${c.market})</option>`;
     });
@@ -2195,6 +2195,10 @@ class ControlCenterApp {
 
   async runOrchestrator(dryRun) {
     const campaignId = document.getElementById('orchestration-campaign')?.value || null;
+    if (!campaignId) {
+      this.showToast('Please select a campaign before running orchestration', 'warning');
+      return;
+    }
     const limitInput = document.getElementById('orchestration-limit')?.value || "20";
     const limit = parseInt(limitInput, 10) || 20;
 
@@ -2207,12 +2211,9 @@ class ControlCenterApp {
     try {
       const url = dryRun ? '/outreach/orchestrate/dry-run' : '/outreach/orchestrate';
       const body = {
-        limit: limit,
-        actor: 'operator'
+        campaign_id: campaignId,
+        max_items: limit
       };
-      if (campaignId) {
-        body.campaign_id = campaignId;
-      }
 
       const res = await fetch(url, {
         method: 'POST',

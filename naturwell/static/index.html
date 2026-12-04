@@ -336,9 +336,9 @@
             <div class="panel-body">
               <form id="form-orchestration-trigger" onsubmit="event.preventDefault();">
                 <div class="form-group mb-3">
-                  <label for="orchestration-campaign">Select Campaign (Optional):</label>
-                  <select id="orchestration-campaign" class="form-control">
-                    <option value="">(All Qualified Leads)</option>
+                  <label for="orchestration-campaign">Select Campaign (Required):</label>
+                  <select id="orchestration-campaign" class="form-control" required>
+                    <option value="">Select a campaign...</option>
                   </select>
                 </div>
                 <div class="form-group mb-3">

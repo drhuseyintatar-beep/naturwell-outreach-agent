@@ -282,6 +282,14 @@ class OutreachOrchestrator:
         generate_ai_drafts: bool = True,
         max_items: int = 50,
     ) -> OutreachOrchestrationRun:
+        clean_campaign_id = (campaign_id or "").strip()
+        if not clean_campaign_id:
+            raise ValueError("CAMPAIGN_ID_REQUIRED: A valid campaign_id is required for outreach orchestration.")
+
+        campaign_row = self.repo.get_outreach_campaign(clean_campaign_id)
+        campaign_dict: dict[str, Any] = dict(campaign_row)
+        campaign_id = clean_campaign_id
+
         run_id = str(uuid4())
         started_at = now()
         start_ts = time.time()
@@ -325,21 +333,6 @@ class OutreachOrchestrator:
             "cost_estimate": 0.0,
             "duration_ms": 0,
         }
-
-        # Retrieve campaign if provided
-        campaign_dict: dict[str, Any] | None = None
-        if campaign_id:
-            try:
-                row = self.repo.get_outreach_campaign(campaign_id)
-                campaign_dict = dict(row) if row else None
-            except KeyError:
-                logger.warning(
-                    event="orchestrator_campaign_not_found",
-                    component="outreach_orchestrator",
-                    action="load_campaign",
-                    entity_type="outreach_campaign",
-                    entity_id=campaign_id,
-                )
 
         # Retrieve target leads
         target_leads: list[dict[str, Any]] = []
