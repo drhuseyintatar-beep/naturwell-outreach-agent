@@ -1582,15 +1582,52 @@ def ops_provider_probe(
 
     probe_status = "ok"
     error_code = None
+    probe_result: Any = None
     try:
-        if hasattr(inst, "probe"):
-            inst.probe()
+        if callable(getattr(inst, "probe", None)):
+            probe_result = inst.probe()
+        elif callable(getattr(inst, "health", None)):
+            probe_result = inst.health()
+        else:
+            probe_status = "error"
+            error_code = "PROBE_NOT_SUPPORTED"
+
+        if probe_status == "ok" and probe_result is not None:
+            if hasattr(probe_result, "state") or hasattr(probe_result, "available"):
+                state_val = str(getattr(probe_result, "state", "")).strip().lower()
+                is_healthy = (
+                    state_val in {"healthy", "ok"}
+                    and bool(getattr(probe_result, "available", True))
+                    and bool(getattr(probe_result, "configured", True))
+                    and bool(getattr(probe_result, "enabled", True))
+                )
+                if not is_healthy:
+                    probe_status = "unhealthy"
+                    error_code = getattr(probe_result, "last_error_code", None) or f"PROVIDER_{(state_val or 'unhealthy').upper()}"
+            elif isinstance(probe_result, dict):
+                state_val = str(probe_result.get("state") or probe_result.get("status") or "").strip().lower()
+                is_healthy = state_val in {"healthy", "ok"} and bool(probe_result.get("available", True))
+                if not is_healthy:
+                    probe_status = "unhealthy"
+                    error_code = probe_result.get("last_error_code") or "PROVIDER_UNHEALTHY"
+            elif isinstance(probe_result, bool) and not probe_result:
+                probe_status = "unhealthy"
+                error_code = "PROVIDER_UNHEALTHY"
     except ProviderException as pe:
         probe_status = "error"
         error_code = pe.code
-    except Exception:
+    except (RuntimeError, ValueError, OSError, TimeoutError, LookupError) as exc:
         probe_status = "error"
         error_code = "PROBE_FAILED"
+        logger.warning(
+            event="provider_probe_failed",
+            component="api",
+            action="ops_provider_probe",
+            entity_type="provider",
+            entity_id=f"{category}:{provider}",
+            request_id=req_id,
+            details={"error_type": type(exc).__name__},
+        )
 
     duration_ms = int((time.time() - started_at_ts) * 1000)
 
