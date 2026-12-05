@@ -183,9 +183,13 @@ class ExecutionEligibilityEngine:
         if not simulation_only and self.settings.require_human_approval and draft["status"] != "approved":
             blocking_reasons.append("APPROVAL_REQUIRED")
 
-        # 12. External provider mode check (live only)
+        # 12. External provider mode check (live only):
+        # Allow approved live execution alongside external AI/Search providers only when
+        # TEST_MODE is off and explicit live execution permission is enabled (kill switch off).
         if not simulation_only and self.settings.external_provider_mode:
-            blocking_reasons.append("EXTERNAL_PROVIDER_MODE_ACTIVE")
+            live_execution_authorized = (not self.settings.test_mode) and exec_enabled and (not kill_switch)
+            if not live_execution_authorized:
+                blocking_reasons.append("EXTERNAL_PROVIDER_MODE_ACTIVE")
 
         # 13. Rate limit check
         is_limited, limit_reason = self.check_rate_limits(campaign_id, recipient_id, rec_email)
