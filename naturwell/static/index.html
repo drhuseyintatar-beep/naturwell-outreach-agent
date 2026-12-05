@@ -26,6 +26,13 @@
         </div>
       </div>
       <div class="header-actions">
+        <form class="auth-form" onsubmit="return false;" autocomplete="off">
+          <span id="auth-status" class="safety-tag info">Not signed in</span>
+          <label for="auth-api-key" class="visually-hidden">API key</label>
+          <input id="auth-api-key" type="password" class="auth-input" placeholder="API key / token" autocomplete="off" />
+          <button id="btn-auth-save" type="button" class="btn btn-secondary">Sign in</button>
+          <button id="btn-auth-clear" type="button" class="btn btn-secondary" title="Forget key">Sign out</button>
+        </form>
         <button id="btn-refresh" class="btn btn-secondary" title="Refresh Dashboard">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
           Refresh

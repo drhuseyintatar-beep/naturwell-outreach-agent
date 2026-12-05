@@ -18,6 +18,7 @@ CERTBOT_DIR="/var/www/certbot"
 SYSTEMD_DIR="/etc/systemd/system"
 NGINX_AVAILABLE="/etc/nginx/sites-available/naturwell-outreach"
 NGINX_ENABLED="/etc/nginx/sites-enabled/naturwell-outreach"
+DOMAIN="outreach.naturwellhealthcare.online"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -95,14 +96,23 @@ systemctl enable --now naturwell-outreach.service
 systemctl enable --now naturwell-outreach-backup.timer
 
 echo "[5/7] Configuring Nginx site..."
-cp "${APP_DIR}/deploy/nginx-naturwell-outreach.conf" "${NGINX_AVAILABLE}"
-ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
-if [[ -f /etc/letsencrypt/live/outreach.naturwellhealthcare.online/fullchain.pem ]]; then
+# The full site config references the Let's Encrypt certificate, so nginx refuses
+# to load it (and certbot cannot run) until that certificate exists. On a fresh
+# server, install an HTTP-only bootstrap site that serves the ACME challenge,
+# obtain the certificate with the webroot method, then switch to the full site.
+if [[ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]]; then
+  cp "${APP_DIR}/deploy/nginx-naturwell-outreach.conf" "${NGINX_AVAILABLE}"
+  ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
   nginx -t
   systemctl reload nginx
 else
-  echo "WARN: TLS certificate not yet present at /etc/letsencrypt/live/outreach.naturwellhealthcare.online/fullchain.pem." >&2
-  echo "      Run 'sudo certbot --nginx -d outreach.naturwellhealthcare.online' and then 'sudo nginx -t && sudo systemctl reload nginx'." >&2
+  cp "${APP_DIR}/deploy/nginx-naturwell-outreach-bootstrap.conf" "${NGINX_AVAILABLE}"
+  ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
+  nginx -t
+  systemctl reload nginx
+  echo "WARN: TLS certificate not yet present for ${DOMAIN}; an HTTP-only bootstrap site is active." >&2
+  echo "      1) sudo certbot certonly --webroot -w ${CERTBOT_DIR} -d ${DOMAIN}" >&2
+  echo "      2) sudo cp ${APP_DIR}/deploy/nginx-naturwell-outreach.conf ${NGINX_AVAILABLE} && sudo nginx -t && sudo systemctl reload nginx" >&2
 fi
 
 echo "[6/7] Waiting for local backend on http://127.0.0.1:8000/health..."

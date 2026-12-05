@@ -69,6 +69,7 @@ class SafetyTests(unittest.TestCase):
             personalization_context=context,
             status="generated",
             version=1,
+            validation_status="passed",
         )
         self.repo.create_email_draft(self.draft)
 

@@ -163,7 +163,13 @@ from .schemas import (
 from .ai_providers import AIGenerationRequest
 from .outreach_orchestrator import LeadPriorityEngine, OutreachEligibilityEngine, OutreachOrchestrator
 from .provider_gateway import ProviderErrorCode, ProviderException, registry
-from .services import OutboundMailer, build_draft, generate_campaign_drafts, score_lead
+from .services import (
+    OutboundMailer,
+    build_draft,
+    generate_campaign_drafts,
+    revalidate_email_draft,
+    score_lead,
+)
 
 settings = Settings.from_environment()
 repo = Repository(settings.database_path)
@@ -196,11 +202,26 @@ def get_repository() -> Repository:
     return repo
 
 
+# The interactive API docs map every endpoint; serve them only in TEST_MODE.
+_DOCS_ENABLED = settings.test_mode
+
 app = FastAPI(
     title="Naturwell Outreach Agent API",
     description="Human-approved outbound B2B outreach backend for Naturwell Healthcare.",
     version="2.0.0",
+    docs_url="/docs" if _DOCS_ENABLED else None,
+    redoc_url="/redoc" if _DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if _DOCS_ENABLED else None,
 )
+
+def _authenticated_actor(actor_info: dict[str, Any]) -> str:
+    """Return the verified caller identity for audit fields.
+
+    Approval, rejection and edit records must name the authenticated caller.
+    An ``actor`` value in a request body is never trusted for this.
+    """
+    return str(actor_info.get("actor") or actor_info.get("role") or "unknown")
+
 
 STATIC_DIR = Path(__file__).parent / "static"
 if STATIC_DIR.exists():
@@ -573,7 +594,9 @@ def readiness() -> ReadinessResponse:
 
 
 @app.get("/health/config", response_model=ConfigResponse)
-def config_introspection() -> ConfigResponse:
+def config_introspection(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> ConfigResponse:
     return ConfigResponse(configuration=settings.safe_dict())
 
 
@@ -602,7 +625,9 @@ def health_providers() -> ProviderHealthResponse:
 
 
 @app.get("/metrics/summary", response_model=MetricsSummaryResponse)
-def metrics_summary() -> MetricsSummaryResponse:
+def metrics_summary(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.AUDIT_READ)),
+) -> MetricsSummaryResponse:
     data = repo.get_metrics_summary()
     return MetricsSummaryResponse(**data)
 
@@ -2179,8 +2204,9 @@ def approve_draft_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_APPROVE)),
 ) -> dict[str, str]:
     try:
-        repo.approve_draft(draft_id, item.actor)
-        return {"status": "approved", "approved_by": item.actor}
+        actor = _authenticated_actor(actor_info)
+        repo.approve_draft(draft_id, actor)
+        return {"status": "approved", "approved_by": actor}
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DRAFT_NOT_FOUND")
     except ValueError as exc:
@@ -2194,8 +2220,9 @@ def reject_draft_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
 ) -> dict[str, str]:
     try:
-        repo.reject_draft(draft_id, item.actor, item.reason)
-        return {"status": "rejected", "actor": item.actor}
+        actor = _authenticated_actor(actor_info)
+        repo.reject_draft(draft_id, actor, item.reason)
+        return {"status": "rejected", "actor": actor}
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DRAFT_NOT_FOUND")
     except ValueError as exc:
@@ -2207,10 +2234,19 @@ def send_draft_endpoint(
     draft_id: str,
     actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
 ) -> dict[str, Any]:
-    try:
-        return mailer.send_draft(draft_id)
-    except KeyError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DRAFT_NOT_FOUND")
+    # Retired: this legacy path skipped the kill switches, validation, approval
+    # expiry and idempotency. Live sends go through POST /outreach/execution/execute.
+    repo.add_audit_event(
+        action="legacy_send_rejected",
+        entity_type="draft",
+        entity_id=draft_id,
+        actor=_authenticated_actor(actor_info),
+        details={"reason": "LEGACY_SEND_ENDPOINT_RETIRED"},
+    )
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="LEGACY_SEND_ENDPOINT_RETIRED: use POST /outreach/execution/execute",
+    )
 
 
 # --- Lead Discovery & Qualification ---
@@ -2555,7 +2591,7 @@ def pause_discovery_job_endpoint(
     payload: DiscoveryJobActionRequest | None = None,
     actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
 ) -> dict[str, Any]:
-    actor = payload.actor if payload else actor_info.get("actor", "operator")
+    actor = _authenticated_actor(actor_info)
     try:
         repo.pause_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2572,7 +2608,7 @@ def resume_discovery_job_endpoint(
     payload: DiscoveryJobActionRequest | None = None,
     actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
 ) -> dict[str, Any]:
-    actor = payload.actor if payload else actor_info.get("actor", "operator")
+    actor = _authenticated_actor(actor_info)
     try:
         repo.resume_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2589,7 +2625,7 @@ def disable_discovery_job_endpoint(
     payload: DiscoveryJobActionRequest | None = None,
     actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
 ) -> dict[str, Any]:
-    actor = payload.actor if payload else actor_info.get("actor", "operator")
+    actor = _authenticated_actor(actor_info)
     try:
         repo.disable_discovery_job(job_id, actor=actor)
         row = repo.get_discovery_job(job_id)
@@ -2632,7 +2668,7 @@ def recover_discovery_jobs_endpoint(
     payload: DiscoveryJobActionRequest | None = None,
     actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
 ) -> dict[str, Any]:
-    actor = payload.actor if payload else actor_info.get("actor", "operator")
+    actor = _authenticated_actor(actor_info)
     return repo.recover_expired_job_leases(actor=actor)
 
 
@@ -2656,7 +2692,9 @@ def run_discovery_job_endpoint(
     payload: DiscoveryJobActionRequest | None = None,
     actor_info: dict[str, str] = Depends(require_permission(Permission.DISCOVERY_RUN)),
 ) -> dict[str, Any]:
-    actor = payload.actor if payload else actor_info.get("actor", "operator")
+    # Here "actor" is the worker id that must match the job's lease holder (set
+    # via /claim), not an approval identity, so the request may name it.
+    actor = payload.actor if payload and payload.actor else _authenticated_actor(actor_info)
     try:
         res = execute_discovery_job(
             repo,
@@ -2811,7 +2849,7 @@ def reject_candidate_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.CANDIDATE_REVIEW)),
 ) -> dict[str, Any]:
     try:
-        repo.reject_candidate(candidate_id, actor=payload.actor, reason=payload.reason)
+        repo.reject_candidate(candidate_id, actor=_authenticated_actor(actor_info), reason=payload.reason)
         row = repo.get_candidate(candidate_id)
         return _candidate_row_to_dict(row)
     except KeyError:
@@ -2827,7 +2865,7 @@ def promote_candidate_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
 ) -> dict[str, str]:
     try:
-        lead_id = repo.promote_candidate_to_lead(candidate_id, actor=payload.actor)
+        lead_id = repo.promote_candidate_to_lead(candidate_id, actor=_authenticated_actor(actor_info))
         return {"lead_id": lead_id, "candidate_id": candidate_id, "status": "promoted"}
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="CANDIDATE_NOT_FOUND")
@@ -2841,7 +2879,7 @@ def promote_all_candidates_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
 ) -> dict[str, Any]:
     return repo.bulk_promote_candidates(
-        actor=payload.actor,
+        actor=_authenticated_actor(actor_info),
         limit=payload.limit,
         candidate_ids=payload.candidate_ids,
     )
@@ -2855,7 +2893,7 @@ def create_suppression(
     actor_info: dict[str, str] = Depends(require_permission(Permission.LEAD_MANAGE)),
 ) -> dict[str, str]:
     try:
-        repo.add_suppression(item.email, item.reason, item.actor)
+        repo.add_suppression(item.email, item.reason, _authenticated_actor(actor_info))
         return {"status": "suppressed", "email": item.email.lower()}
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -3165,7 +3203,7 @@ def change_campaign_status_endpoint(
             detail="FORBIDDEN: Activating campaign execution ('running') requires 'SYSTEM_ADMIN'",
         )
     try:
-        actor = payload.actor if payload.actor else actor_info.get("actor", "operator")
+        actor = _authenticated_actor(actor_info)
         row = repo.change_outreach_campaign_status(campaign_id, payload.status, actor)
         return _outreach_campaign_row_to_dict(row)
     except KeyError:
@@ -3242,8 +3280,12 @@ def update_email_draft_endpoint(
             selected_subject=payload.selected_subject,
             body_text=payload.body_text,
             change_summary=payload.change_summary,
-            actor=payload.actor,
+            actor=_authenticated_actor(actor_info),
         )
+        if row["validation_status"] == "pending":
+            # Edited text must pass the hallucination guard again before it can be sent.
+            revalidate_email_draft(repo, draft_id)
+            row = repo.get_email_draft(draft_id)
         return _email_draft_row_to_dict(row)
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DRAFT_NOT_FOUND")
@@ -3277,7 +3319,7 @@ def approve_email_draft_endpoint(
             return JSONResponse(status_code=cached["status_code"], content=cached["body"], headers={"X-Idempotent-Replay": "true"})
 
     try:
-        actor = payload.actor if payload and payload.actor else actor_info.get("actor", "operator")
+        actor = _authenticated_actor(actor_info)
         row = repo.approve_email_draft(draft_id, actor)
         res_dict = _email_draft_row_to_dict(row)
         if idempotency_key:
@@ -3297,7 +3339,7 @@ def reject_email_draft_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.DRAFT_EDIT)),
 ) -> dict[str, Any]:
     try:
-        actor = payload.actor if payload and payload.actor else actor_info.get("actor", "operator")
+        actor = _authenticated_actor(actor_info)
         reason = payload.reason if payload and payload.reason else "REJECTED_BY_OPERATOR"
         row = repo.reject_email_draft(draft_id, actor, reason)
         return _email_draft_row_to_dict(row)

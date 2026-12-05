@@ -10,7 +10,9 @@ An isolated, outbound-only B2B outreach backend for Naturwell Healthcare. It doe
 - Website/contact duplicate protection and suppression checks happen before qualification, promotion, and sending.
 - Discovery candidates are **never automatically promoted** to leads. Explicit operator promotion is required.
 - SMTP secrets are read only from `.env`; they are never logged, stored in summaries, or committed.
-- Web scraper operations enforce pre-connection SSRF protection, DNS rebinding prevention, `robots.txt` policy, payload size limits (1 MB), and connection timeouts.
+- Web scraper operations enforce pre-connection SSRF validation (re-checked on every redirect hop), `robots.txt` policy, payload size limits (1 MB), and connection timeouts. Known limitation: the target is resolved once for validation and again by the HTTP client, so DNS rebinding between the two lookups is not yet prevented.
+- Draft validation is fail-closed: new drafts start `pending`, any content edit resets them to `pending` and re-runs the hallucination guard, and live execution requires `passed`.
+- Audit identities (`approved_by`, `rejected_by`, editors) always come from the authenticated caller; an `actor` field in a request body is ignored.
 
 ## Architecture
 

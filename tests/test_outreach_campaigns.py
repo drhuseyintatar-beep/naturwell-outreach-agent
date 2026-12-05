@@ -160,7 +160,7 @@ class OutreachCampaignTests(unittest.TestCase):
         self.assertEqual(r1.json()["status"], "review")
 
         # review -> approved
-        r2 = self.client.post(f"/outreach/campaigns/{cid}/status", json={"status": "approved", "actor": "director"})
+        r2 = self.client.post(f"/outreach/campaigns/{cid}/status", json={"status": "approved", "actor": "director"}, headers={"X-Test-Actor": "director", "X-Test-Role": "admin"})
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.json()["status"], "approved")
         self.assertEqual(r2.json()["approved_by"], "director")

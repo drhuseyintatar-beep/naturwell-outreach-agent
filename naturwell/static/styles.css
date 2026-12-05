@@ -826,3 +826,19 @@ body {
 .hidden { display: none !important; }
 .border-warning { border: 1px solid rgba(245, 158, 11, 0.4); border-radius: var(--radius-sm); }
 .p-2 { padding: 8px; }
+
+/* Operator sign-in (API key / signed token) */
+.auth-form { display: inline-flex; align-items: center; gap: 0.5rem; margin-right: 0.5rem; }
+.auth-input {
+  width: 12rem; padding: 0.45rem 0.6rem; border-radius: 6px;
+  border: 1px solid var(--border-color, #334155); background: transparent; color: inherit; font: inherit;
+}
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.safety-tag.fail {
+  background: var(--color-danger-bg, rgba(239, 68, 68, 0.12));
+  color: var(--color-danger, #ef4444);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}

@@ -89,6 +89,7 @@ class TestReviewQueue(unittest.TestCase):
             body_text="Email body text",
             language="de",
             status="generated",
+            validation_status="passed",
         )
         self.repo.create_email_draft(draft_obj)
         draft_id = dr_id

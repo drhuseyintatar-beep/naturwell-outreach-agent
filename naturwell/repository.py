@@ -27,6 +27,10 @@ from .models import (
     ValidationResult,
 )
 
+# Every status value the codebase writes for a draft that did not pass the
+# hallucination guard. Approval must reject all of them, not only "failed".
+FAILED_VALIDATION_STATUSES = frozenset({"failed", "validation_failed", "error"})
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -575,7 +579,7 @@ class Repository:
             self._ensure_column("discovery_jobs", "consecutive_failures", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("discovery_jobs", "max_retries", "INTEGER NOT NULL DEFAULT 3")
             self._ensure_column("email_drafts", "ai_generation_id", "TEXT")
-            self._ensure_column("email_drafts", "validation_status", "TEXT NOT NULL DEFAULT 'passed'")
+            self._ensure_column("email_drafts", "validation_status", "TEXT NOT NULL DEFAULT 'pending'")
             self._ensure_column("email_drafts", "validation_issues", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("outreach_campaigns", "execution_enabled", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("outreach_campaigns", "send_kill_switch", "INTEGER NOT NULL DEFAULT 1")
@@ -2623,8 +2627,8 @@ class Repository:
                     subject_variants, selected_subject, body_text, language,
                     personalization_context, status, version, created_at,
                     updated_at, approved_at, approved_by, rejected_at,
-                    rejected_by, rejection_reason
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    rejected_by, rejection_reason, validation_status, validation_issues
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     draft.id,
@@ -2646,6 +2650,8 @@ class Repository:
                     draft.rejected_at,
                     draft.rejected_by,
                     draft.rejection_reason,
+                    draft.validation_status,
+                    json.dumps(draft.validation_issues),
                 ),
             )
 
@@ -2775,7 +2781,8 @@ class Repository:
                     UPDATE email_drafts
                     SET subject = ?, selected_subject = ?, body_text = ?,
                         version = ?, status = ?, approved_at = NULL, approved_by = NULL,
-                        approved_version = NULL, approved_version_id = NULL, updated_at = ?
+                        approved_version = NULL, approved_version_id = NULL,
+                        validation_status = 'pending', validation_issues = '[]', updated_at = ?
                     WHERE id = ?
                     """,
                     (new_subject, new_selected, new_body, next_version, new_status, curr_ts, draft_id),
@@ -2915,8 +2922,8 @@ class Repository:
                 raise ValueError("CANNOT_APPROVE_EMPTY_BODY")
 
             # Check Hallucination / Validation guard
-            val_status = draft["validation_status"] if "validation_status" in draft.keys() else "passed"
-            if val_status == "failed":
+            val_status = draft["validation_status"] if "validation_status" in draft.keys() else "pending"
+            if val_status in FAILED_VALIDATION_STATUSES:
                 issues = draft["validation_issues"] if "validation_issues" in draft.keys() else "[]"
                 raise ValueError(f"CANNOT_APPROVE_FAILED_VALIDATION: Draft failed hallucination validation: {issues}")
 

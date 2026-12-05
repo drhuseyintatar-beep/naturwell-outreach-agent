@@ -2,6 +2,77 @@
  * Naturwell Outreach Agent — Discovery & Outreach Operator Control Center
  */
 
+/**
+ * Operator authentication.
+ *
+ * Every protected endpoint requires `Authorization: Bearer <API key or signed token>`.
+ * The key is kept in sessionStorage only (cleared when the tab closes) and is
+ * attached to same-origin requests by a fetch wrapper, so every existing
+ * fetch() call in this file is authenticated without being rewritten.
+ */
+const NaturwellAuth = (() => {
+  const STORAGE_KEY = 'naturwell_api_key';
+  const nativeFetch = window.fetch.bind(window);
+
+  const read = () => {
+    try { return sessionStorage.getItem(STORAGE_KEY) || ''; } catch (_) { return ''; }
+  };
+  const write = (value) => {
+    try {
+      if (value) sessionStorage.setItem(STORAGE_KEY, value);
+      else sessionStorage.removeItem(STORAGE_KEY);
+    } catch (_) { /* storage unavailable: key lives for this page only */ }
+  };
+
+  let memoryKey = read();
+
+  const isSameOrigin = (input) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    try { return new URL(url, window.location.origin).origin === window.location.origin; } catch (_) { return false; }
+  };
+
+  const renderStatus = () => {
+    const el = document.getElementById('auth-status');
+    if (!el) return;
+    el.textContent = memoryKey ? 'Signed in' : 'Not signed in';
+    el.className = 'safety-tag ' + (memoryKey ? 'pass' : 'info');
+  };
+
+  window.fetch = (input, init = {}) => {
+    if (!memoryKey || !isSameOrigin(input)) return nativeFetch(input, init);
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${memoryKey}`);
+    return nativeFetch(input, { ...init, headers }).then((res) => {
+      if (res.status === 401) {
+        const el = document.getElementById('auth-status');
+        if (el) { el.textContent = 'Key rejected'; el.className = 'safety-tag fail'; }
+      }
+      return res;
+    });
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const input = document.getElementById('auth-api-key');
+    const save = document.getElementById('btn-auth-save');
+    const clear = document.getElementById('btn-auth-clear');
+    if (save && input) {
+      save.addEventListener('click', () => {
+        memoryKey = input.value.trim();
+        write(memoryKey);
+        input.value = '';
+        renderStatus();
+        window.location.reload();
+      });
+    }
+    if (clear) {
+      clear.addEventListener('click', () => { memoryKey = ''; write(''); renderStatus(); });
+    }
+    renderStatus();
+  });
+
+  return { hasKey: () => Boolean(memoryKey) };
+})();
+
 class ControlCenterApp {
   constructor() {
     this.activeTab = 'tab-overview';

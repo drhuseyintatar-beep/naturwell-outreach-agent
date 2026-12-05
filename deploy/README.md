@@ -38,14 +38,17 @@ sudo chown naturwell:naturwell /opt/naturwell-outreach-agent/.env
 ```
 
 ## 2. TLS Certificate & Nginx Reverse Proxy
-Issue a TLS certificate via Certbot and install `deploy/nginx-naturwell-outreach.conf`:
+The full site config references the certificate files, so nginx cannot load it before the certificate exists. Start with the HTTP-only bootstrap site, issue the certificate with the webroot method, then switch to the full config:
 ```bash
-sudo apt-get update && sudo apt-get install -y nginx certbot python3-certbot-nginx sqlite3
-sudo certbot --nginx -d outreach.naturwellhealthcare.online
-sudo cp deploy/nginx-naturwell-outreach.conf /etc/nginx/sites-available/naturwell-outreach
+sudo apt-get update && sudo apt-get install -y nginx certbot sqlite3
+sudo cp deploy/nginx-naturwell-outreach-bootstrap.conf /etc/nginx/sites-available/naturwell-outreach
 sudo ln -sf /etc/nginx/sites-available/naturwell-outreach /etc/nginx/sites-enabled/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.online
+sudo cp deploy/nginx-naturwell-outreach.conf /etc/nginx/sites-available/naturwell-outreach
+sudo nginx -t && sudo systemctl reload nginx
 ```
+`install_vps.sh` performs the bootstrap step automatically when no certificate is present.
 
 ## 3. Enable Systemd Service & Hourly Backup Timer
 ```bash

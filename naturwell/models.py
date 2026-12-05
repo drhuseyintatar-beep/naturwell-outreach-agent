@@ -189,6 +189,9 @@ class EmailDraft:
     rejected_at: str | None = None
     rejected_by: str | None = None
     rejection_reason: str | None = None
+    # Fail-closed: a draft is unvalidated until the hallucination guard has run.
+    validation_status: str = "pending"
+    validation_issues: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

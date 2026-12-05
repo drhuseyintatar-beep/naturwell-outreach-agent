@@ -152,7 +152,7 @@ class OutreachDraftTests(unittest.TestCase):
         draft = self.repo.list_email_drafts(self.campaign_id)[0]
         draft_id = draft["id"]
 
-        approve_res = self.client.post(f"/outreach/drafts/{draft_id}/approve", json={"actor": "dr_approval_officer"})
+        approve_res = self.client.post(f"/outreach/drafts/{draft_id}/approve", json={"actor": "dr_approval_officer"}, headers={"X-Test-Actor": "dr_approval_officer", "X-Test-Role": "admin"})
         self.assertEqual(approve_res.status_code, 200)
         data = approve_res.json()
         self.assertEqual(data["status"], "approved")
@@ -172,7 +172,7 @@ class OutreachDraftTests(unittest.TestCase):
         rej_res = self.client.post(f"/outreach/drafts/{draft_id}/reject", json={
             "actor": "reviewer_bob",
             "reason": "POOR_COPY: Requires formal tone",
-        })
+        }, headers={"X-Test-Actor": "reviewer_bob", "X-Test-Role": "admin"})
         self.assertEqual(rej_res.status_code, 200)
         data = rej_res.json()
         self.assertEqual(data["status"], "rejected")

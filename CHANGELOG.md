@@ -2,6 +2,25 @@
 
 Bu sürüm notu, `naturwell-outreach-agent` (`agent/final-production-backup`) dalında gerçekleştirilen `B1`–`B9` denetim bulgularının ve `R1`–`R7` güvenlik/çalışabilirlik sertleştirmeleri ile Hostinger VPS `deploy/` üretim paketinin kapsamlı özetidir.
 
+## [Unreleased / Code Review Fixes]
+
+### Fixed
+- **K1 — Simülasyon canlı gönderimi kilitliyordu:** `simulate-send` sonrası `simulated` durumundaki onaylı taslaklar artık canlı gönderime uygun (`APPROVED_DRAFT_STATUSES`). Canlı uygunlukta `PRIOR_EXECUTION_EXISTS`, alıcı bekleme süresi ve hız limitleri yalnızca `executed` intent'leri sayar; kuru çalıştırmalar canlı gönderimi engellemez. Onaylanan sürüm ile mevcut sürüm farklıysa `APPROVAL_VERSION_MISMATCH`.
+- **K2 — Halüsinasyon koruması fail-closed:** Yeni taslaklar `validation_status=pending` ile başlar; içerik değişikliği `pending`e döndürür ve `PATCH /outreach/drafts/{id}` doğrulamayı yeniden çalıştırır. `generate-drafts` ve orkestratör doğrulama sonucunu taslağa yazar. Onay; `failed`, `validation_failed` ve `error` durumlarının tümünü reddeder.
+- **K3 — Onaylayan kimliği:** `approve`/`reject`/`PATCH`, aday ret/terfi, kampanya durumu ve suppression kayıtlarında kişi her zaman doğrulanmış kimlikten alınır; gövdedeki `actor` yok sayılır (discovery job `run` ucundaki worker kimliği hariç).
+- **K4 — Kontrol paneli kimlik doğrulaması:** Panel başlığına API anahtarı/token girişi eklendi; anahtar `sessionStorage`'da tutulur ve tüm aynı-origin isteklere `Authorization: Bearer` olarak eklenir.
+
+### Security
+- **Ö1:** Eski `POST /drafts/{id}/send` ucu `410 Gone` döner; `OutboundMailer.send_draft` SMTP'ye hiç bağlanmaz (`LEGACY_SEND_RETIRED`).
+- **Ö5:** `TEST_MODE=false` iken `/docs`, `/redoc`, `/openapi.json` kapalı; `/health/config` ve `/metrics/summary` `AUDIT_READ` ister.
+
+### Deployment
+- **Ö3:** `install_vps.sh` sertifika yoksa yalnızca ACME sunan `nginx-naturwell-outreach-bootstrap.conf` kurar; sertifika `certbot certonly --webroot` ile alınır, ardından tam yapılandırmaya geçilir.
+- **Ö4:** `POST /smtp/verify` ve `POST /smtp/send-internal-test` (yalnızca gönderici alan adındaki dahili adrese) üretimde de çalışır; `.env.production.example`'a `TEST_RECIPIENT` eklendi.
+
+### Tests
+- `tests/test_review_fixes.py` (10 regresyon testi). Kimlik değişikliğinden etkilenen testler doğrulanmış aktör başlığıyla güncellendi.
+
 ## [Unreleased / Production Readiness Hardening]
 
 ### Security (Güvenlik Sertleştirmeleri)
