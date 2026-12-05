@@ -1,5 +1,17 @@
 # Naturwell Outreach Agent — Hostinger VPS Deployment Guide
 
+
+## Quick start (fresh Hostinger VPS, Ubuntu 22.04/24.04)
+1. In hPanel, add an **A record** for `outreach.naturwellhealthcare.com` pointing to the VPS IP.
+2. On the VPS as root:
+```bash
+curl -fsSL https://raw.githubusercontent.com/drhuseyintatar-beep/naturwell-outreach-agent/main/deploy/bootstrap_server.sh -o bootstrap_server.sh
+sudo DOMAIN=outreach.naturwellhealthcare.com bash bootstrap_server.sh
+```
+The script installs packages, enables the firewall, installs the app, obtains the Let's Encrypt certificate (certbot asks for an e-mail and terms consent) and switches nginx to HTTPS. If DNS is not ready it stops after step 4; re-run it once the record resolves.
+
+Live sending stays off (`OUTREACH_EXECUTION_ENABLED=false`, `OUTREACH_SEND_KILL_SWITCH=true`) and AI/search providers start disabled until API keys are added to `/opt/naturwell-outreach-agent/.env`.
+
 ## Tek Komutla VPS Kurulumu (`sudo ./deploy/install_vps.sh`)
 
 ```bash
@@ -44,7 +56,7 @@ sudo apt-get update && sudo apt-get install -y nginx certbot sqlite3
 sudo cp deploy/nginx-naturwell-outreach-bootstrap.conf /etc/nginx/sites-available/naturwell-outreach
 sudo ln -sf /etc/nginx/sites-available/naturwell-outreach /etc/nginx/sites-enabled/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.online
+sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.com
 sudo cp deploy/nginx-naturwell-outreach.conf /etc/nginx/sites-available/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -70,7 +82,7 @@ ls -lh /var/backups/naturwell-outreach/
 
 ## 5. Production Go-Live Smoke Test
 ```bash
-BASE_URL="https://outreach.naturwellhealthcare.online" \
+BASE_URL="https://outreach.naturwellhealthcare.com" \
 API_KEY_ADMIN="<ADMIN_API_KEY>" \
 API_KEY_VIEWER="<VIEWER_API_KEY>" \
 ./deploy/deploy_smoke_test.sh

@@ -1,6 +1,6 @@
 # Naturwell Outreach Agent — Production Operator Runbook
 
-Bu kılavuz, `https://outreach.naturwellhealthcare.online` canlı ortamı üzerinde günlük güvenli B2B keşif, taslak oluşturma, insan onayı ve kontrollü gönderim operasyonlarını adım adım standartlaştırır.
+Bu kılavuz, `https://outreach.naturwellhealthcare.com` canlı ortamı üzerinde günlük güvenli B2B keşif, taslak oluşturma, insan onayı ve kontrollü gönderim operasyonlarını adım adım standartlaştırır.
 
 > **Önemli RBAC Kuralı:** `TEST_MODE=false` ortamında tüm korumalı uçlar geçerli `Authorization: Bearer <API_KEY>` (veya `X-API-Key`) başlığı gerektirir. Başlıksız veya imzasız `Bearer` istekleri `401`, yetkisiz rol istekleri `403` döner.
 
@@ -9,7 +9,7 @@ Bu kılavuz, `https://outreach.naturwellhealthcare.online` canlı ortamı üzeri
 Komutları çalıştırmadan önce yerel kabukta aşağıdaki değişkenleri tanımlayın:
 
 ```bash
-export BASE_URL="https://outreach.naturwellhealthcare.online"
+export BASE_URL="https://outreach.naturwellhealthcare.com"
 export API_KEY_ADMIN="<NATURWELL_ADMIN_API_KEY / API_KEY_ADMIN>"
 export API_KEY_OPERATOR="<NATURWELL_OPERATOR_API_KEY / API_KEY_OPERATOR>"
 export API_KEY_REVIEWER="<NATURWELL_REVIEWER_API_KEY / API_KEY_REVIEWER>"
@@ -181,7 +181,7 @@ curl -sf -X POST "${BASE_URL}/outreach/orchestrate" \
 
 ## Bölüm 4 — Review Queue İnsan Onayı (`DRAFT_APPROVE`)
 
-Onay işlemi Control Center UI (`https://outreach.naturwellhealthcare.online/control-center` → **Review Queue** sekmesi) veya aşağıdaki API akışıyla yalnızca `reviewer` / `admin` rolü tarafından yapılır (`operator` denemesi `403 Forbidden` döner):
+Onay işlemi Control Center UI (`https://outreach.naturwellhealthcare.com/control-center` → **Review Queue** sekmesi) veya aşağıdaki API akışıyla yalnızca `reviewer` / `admin` rolü tarafından yapılır (`operator` denemesi `403 Forbidden` döner):
 
 ```bash
 # 1. Bekleyen Review Queue öğelerini listele (AUDIT_READ)
@@ -338,5 +338,5 @@ sudo chmod 640 /var/lib/naturwell-outreach/naturwell_outreach.db
 
 # 4. Servisi ve zamanlayıcıyı başlatıp hazırlık kontrolü yap
 sudo systemctl start naturwell-outreach.service naturwell-outreach-backup.timer
-curl -sf "https://outreach.naturwellhealthcare.online/health/readiness" | python3 -m json.tool
+curl -sf "https://outreach.naturwellhealthcare.com/health/readiness" | python3 -m json.tool
 ```

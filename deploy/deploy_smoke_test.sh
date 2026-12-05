@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Naturwell Outreach Agent — Production Go-Live Smoke Test
 # Required environment variables:
-#   BASE_URL       (e.g. https://outreach.naturwell.com.tr or http://127.0.0.1:8000)
+#   BASE_URL       (e.g. https://outreach.naturwellhealthcare.com or http://127.0.0.1:8000)
 #   API_KEY_ADMIN  (admin bearer API key)
 #   API_KEY_VIEWER (viewer bearer API key)
 

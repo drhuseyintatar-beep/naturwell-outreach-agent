@@ -18,7 +18,8 @@ CERTBOT_DIR="/var/www/certbot"
 SYSTEMD_DIR="/etc/systemd/system"
 NGINX_AVAILABLE="/etc/nginx/sites-available/naturwell-outreach"
 NGINX_ENABLED="/etc/nginx/sites-enabled/naturwell-outreach"
-DOMAIN="outreach.naturwellhealthcare.online"
+DEFAULT_DOMAIN="outreach.naturwellhealthcare.com"
+DOMAIN="${DOMAIN:-${DEFAULT_DOMAIN}}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -60,7 +61,8 @@ if [[ ! -f "${ENV_FILE}" ]]; then
     exit 1
   fi
   cp "${ENV_TEMPLATE}" "${ENV_FILE}"
-  python3 - "${ENV_FILE}" <<'PYEOF'
+  DOMAIN="${DOMAIN}" python3 - "${ENV_FILE}" <<'PYEOF'
+import os
 import pathlib
 import secrets
 import sys
@@ -74,6 +76,7 @@ replacements = {
     "API_KEY_REVIEWER=REPLACE_WITH_REVIEWER_API_KEY": f"API_KEY_REVIEWER={secrets.token_hex(32)}",
     "API_KEY_VIEWER=REPLACE_WITH_VIEWER_API_KEY": f"API_KEY_VIEWER={secrets.token_hex(32)}",
     "UNSUBSCRIBE_SECRET=REPLACE_WITH_64_CHAR_HEX_SECRET": f"UNSUBSCRIBE_SECRET={secrets.token_hex(32)}",
+    "PUBLIC_BASE_URL=https://outreach.naturwellhealthcare.com": f"PUBLIC_BASE_URL=https://{os.environ['DOMAIN']}",
 }
 for old, new in replacements.items():
     if old not in text:
@@ -102,18 +105,18 @@ echo "[5/7] Configuring Nginx site..."
 # server, install an HTTP-only bootstrap site that serves the ACME challenge,
 # obtain the certificate with the webroot method, then switch to the full site.
 if [[ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]]; then
-  cp "${APP_DIR}/deploy/nginx-naturwell-outreach.conf" "${NGINX_AVAILABLE}"
+  sed "s/${DEFAULT_DOMAIN}/${DOMAIN}/g" "${APP_DIR}/deploy/nginx-naturwell-outreach.conf" > "${NGINX_AVAILABLE}"
   ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
   nginx -t
   systemctl reload nginx
 else
-  cp "${APP_DIR}/deploy/nginx-naturwell-outreach-bootstrap.conf" "${NGINX_AVAILABLE}"
+  sed "s/${DEFAULT_DOMAIN}/${DOMAIN}/g" "${APP_DIR}/deploy/nginx-naturwell-outreach-bootstrap.conf" > "${NGINX_AVAILABLE}"
   ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
   nginx -t
   systemctl reload nginx
   echo "WARN: TLS certificate not yet present for ${DOMAIN}; an HTTP-only bootstrap site is active." >&2
   echo "      1) sudo certbot certonly --webroot -w ${CERTBOT_DIR} -d ${DOMAIN}" >&2
-  echo "      2) sudo cp ${APP_DIR}/deploy/nginx-naturwell-outreach.conf ${NGINX_AVAILABLE} && sudo nginx -t && sudo systemctl reload nginx" >&2
+  echo "      2) re-run: sudo DOMAIN=${DOMAIN} ./deploy/install_vps.sh" >&2
 fi
 
 echo "[6/7] Waiting for local backend on http://127.0.0.1:8000/health..."
