@@ -36,6 +36,11 @@ const NaturwellAuth = (() => {
     if (!el) return;
     el.textContent = memoryKey ? 'Signed in' : 'Not signed in';
     el.className = 'safety-tag ' + (memoryKey ? 'pass' : 'info');
+    // Signed in: show only status + Sign out, keeping the header uncluttered.
+    const toggle = (id, show) => { const n = document.getElementById(id); if (n) n.hidden = !show; };
+    toggle('auth-api-key', !memoryKey);
+    toggle('btn-auth-save', !memoryKey);
+    toggle('btn-auth-clear', Boolean(memoryKey));
   };
 
   window.fetch = (input, init = {}) => {
