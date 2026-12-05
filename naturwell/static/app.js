@@ -1771,7 +1771,7 @@ class ControlCenterApp {
     }
     switch (status) {
       case 400: return 'Invalid request parameters.';
-      case 401:
+      case 401: return 'Not signed in or key rejected: sign in with your API key.';
       case 403: return 'Forbidden: Insufficient role permissions.';
       case 404: return 'Requested record not found.';
       case 409: return 'Conflict: Resource state has changed.';

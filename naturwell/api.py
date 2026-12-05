@@ -258,6 +258,11 @@ async def correlation_and_logging_middleware(request: Request, call_next: Any) -
     try:
         response = await call_next(request)
         response.headers["X-Request-ID"] = req_id
+        path = request.url.path
+        if path in ("/", "/control-center") or path.startswith("/static/"):
+            # Make browsers revalidate the control center on every load so an
+            # update never runs new HTML against a stale cached app.js/styles.css.
+            response.headers["Cache-Control"] = "no-cache"
         return response
     except Exception as exc:
         logger.error(
@@ -2329,11 +2334,9 @@ def run_discovery_endpoint(
         if payload.dry_run:
             for cand in candidates:
                 if payload.auto_qualify:
-                    status_res, score, rationale, reason = qualification_engine.qualify_candidate(cand)
-                    cand.status = status_res
-                    cand.score = score
-                    cand.score_rationale = rationale
-                    cand.qualification_reason = reason
+                    # Dry run: count the verdicts only. Candidates are frozen
+                    # dataclasses and nothing is persisted, so they are not modified.
+                    status_res, _score, _rationale, reason = qualification_engine.qualify_candidate(cand)
                     if status_res == "qualified":
                         metrics.qualified_count += 1
                     else:
