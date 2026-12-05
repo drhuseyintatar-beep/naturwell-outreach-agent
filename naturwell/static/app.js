@@ -2420,9 +2420,10 @@ class ControlCenterApp {
 
   async loadExecutionConfig() {
     try {
-      const res = await fetch('/config');
+      const res = await fetch('/health/config');
       if (res.ok) {
-        const config = await res.json();
+        const payload = await res.json();
+        const config = payload.configuration || payload;
         const execVal = config.outreach_execution_enabled ? 'ENABLED' : 'DISABLED';
         const execEl = document.getElementById('gov-global-execution');
         if (execEl) {

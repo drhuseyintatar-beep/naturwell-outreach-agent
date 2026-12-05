@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import {
   approveReviewQueueItem,
@@ -294,6 +297,74 @@ describe("Outreach Campaign & Draft Review Studio UI Logic", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  // 14. R4: Control Center loadExecutionConfig uses /health/config and binds configuration flags
+  it("14. loadExecutionConfig fetches /health/config and binds safety flags to DOM", async () => {
+    const appJsPath = path.resolve(process.cwd(), "naturwell/static/app.js");
+    const appJs = fs.readFileSync(appJsPath, "utf-8");
+    const startIdx = appJs.indexOf("async loadExecutionConfig()");
+    const endIdx = appJs.indexOf("async loadExecutionIntents()");
+    expect(startIdx).toBeGreaterThan(-1);
+    expect(endIdx).toBeGreaterThan(startIdx);
+
+    const methodSource = appJs.slice(startIdx, endIdx).trim();
+    const domNodes: Record<string, { textContent: string; className: string }> = {
+      "gov-global-execution": { textContent: "", className: "" },
+      "gov-send-kill-switch": { textContent: "", className: "" },
+      "gov-test-mode": { textContent: "", className: "" },
+      "gov-human-approval": { textContent: "", className: "" },
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          configuration: {
+            outreach_execution_enabled: false,
+            outreach_send_kill_switch: true,
+            test_mode: true,
+            require_human_approval: true,
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          configuration: {
+            outreach_execution_enabled: true,
+            outreach_send_kill_switch: false,
+            test_mode: false,
+            require_human_approval: false,
+          },
+        }),
+      });
+
+    const context = vm.createContext({
+      fetch: fetchMock,
+      document: {
+        getElementById: (id: string) => domNodes[id] ?? null,
+      },
+      console,
+    });
+    const loadExecutionConfig = vm.runInContext(`(async function ${methodSource.replace(/^async\s+/, "")})`, context) as () => Promise<void>;
+
+    await loadExecutionConfig();
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/health/config");
+    expect(domNodes["gov-global-execution"].textContent).toBe("DISABLED");
+    expect(domNodes["gov-send-kill-switch"].textContent).toBe("ACTIVE (SAFE)");
+    expect(domNodes["gov-test-mode"].textContent).toBe("YES");
+    expect(domNodes["gov-human-approval"].textContent).toBe("REQUIRED");
+
+    await loadExecutionConfig();
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/health/config");
+    expect(domNodes["gov-global-execution"].textContent).toBe("ENABLED");
+    expect(domNodes["gov-send-kill-switch"].textContent).toBe("INACTIVE");
+    expect(domNodes["gov-test-mode"].textContent).toBe("NO");
+    expect(domNodes["gov-human-approval"].textContent).toBe("DISABLED");
   });
 });
 

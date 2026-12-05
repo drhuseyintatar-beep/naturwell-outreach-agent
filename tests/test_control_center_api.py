@@ -192,6 +192,31 @@ class ControlCenterApiTests(unittest.TestCase):
         self.assertEqual(ok_res.status_code, 200)
         self.assertEqual(ok_res.json()["status"], "approved")
 
+    # 8. loadExecutionConfig calls /health/config instead of non-existent /config (R4)
+    def test_08_load_execution_config_uses_health_config_endpoint(self) -> None:
+        self.assertEqual(self.client.get("/config").status_code, 404)
+
+        cfg_res = self.client.get("/health/config")
+        self.assertEqual(cfg_res.status_code, 200)
+        cfg_data = cfg_res.json()
+        self.assertIn("configuration", cfg_data)
+        self.assertIn("test_mode", cfg_data["configuration"])
+        self.assertIn("require_human_approval", cfg_data["configuration"])
+        self.assertIn("outreach_execution_enabled", cfg_data["configuration"])
+        self.assertIn("outreach_send_kill_switch", cfg_data["configuration"])
+
+        js_res = self.client.get("/static/app.js")
+        self.assertEqual(js_res.status_code, 200)
+        js_text = js_res.text
+        start_idx = js_text.index("async loadExecutionConfig()")
+        end_idx = js_text.index("async loadExecutionIntents()")
+        method_body = js_text[start_idx:end_idx]
+
+        self.assertNotIn("fetch('/config')", method_body)
+        self.assertNotIn('fetch("/config")', method_body)
+        self.assertIn("fetch('/health/config')", method_body)
+        self.assertIn("configuration", method_body)
+
 
 if __name__ == "__main__":
     unittest.main()
