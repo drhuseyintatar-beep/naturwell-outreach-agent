@@ -9,6 +9,8 @@ from html.parser import HTMLParser
 from typing import Any, Callable
 import urllib.robotparser
 
+import httpx
+
 from .models import Evidence
 
 
@@ -491,48 +493,105 @@ class SafeHttpFetcher:
 
     MAX_BYTES = 1024 * 1024  # 1 MB
     ALLOWED_CONTENT_TYPES = {"text/html", "application/xhtml+xml", "text/plain"}
+    REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
+    DEFAULT_MAX_REDIRECTS = 5
 
     def __init__(
         self,
         user_agent: str = "NaturwellOutreachBot/2.0 (+https://naturwell.com.tr/bot; bot@naturwell.com.tr)",
         connect_timeout: float = 5.0,
         read_timeout: float = 10.0,
-        transport: Callable[[str, dict[str, str], float], tuple[bytes, int, str]] | None = None,
+        transport: Callable[[str, dict[str, str], float], tuple[Any, ...]] | None = None,
         dns_resolver: Callable[[str], list[str]] | None = None,
+        max_redirects: int = DEFAULT_MAX_REDIRECTS,
+        httpx_transport: httpx.BaseTransport | None = None,
     ):
+        if int(max_redirects) < 0:
+            raise ValueError("max_redirects cannot be negative.")
         self.user_agent = user_agent
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
         self._transport = transport
         self._dns_resolver = dns_resolver
+        self.max_redirects = int(max_redirects)
+        self._httpx_transport = httpx_transport
+
+    def _perform_single_request(
+        self,
+        url: str,
+        headers: dict[str, str],
+    ) -> tuple[bytes | None, int, str, dict[str, str]]:
+        """Execute one non-redirect-following HTTP GET hop."""
+        if self._transport is not None:
+            result = self._transport(url, headers, self.read_timeout)
+            if len(result) == 3:
+                raw_bytes, status_code, ctype = result
+                return raw_bytes, status_code, ctype, {}
+            if len(result) == 4:
+                raw_bytes, status_code, ctype, resp_headers = result
+                return raw_bytes, status_code, ctype, dict(resp_headers or {})
+            raise ValueError("INVALID_TRANSPORT_RESPONSE")
+
+        timeout = httpx.Timeout(self.read_timeout, connect=self.connect_timeout)
+        with httpx.Client(
+            follow_redirects=False,
+            timeout=timeout,
+            transport=self._httpx_transport,
+        ) as client:
+            with client.stream("GET", url, headers=headers) as resp:
+                status_code = resp.status_code
+                ctype = resp.headers.get("content-type", "text/html") or "text/html"
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                if status_code in self.REDIRECT_STATUS_CODES:
+                    return b"", status_code, ctype, resp_headers
+
+                chunks: list[bytes] = []
+                total_len = 0
+                for chunk in resp.iter_bytes():
+                    chunks.append(chunk)
+                    total_len += len(chunk)
+                    if total_len > self.MAX_BYTES:
+                        break
+                return b"".join(chunks), status_code, ctype, resp_headers
 
     def fetch(self, url: str) -> tuple[str | None, int, str]:
-        """Fetch URL with SSRF validation, content-type checks, and payload size limit.
-        
+        """Fetch URL with per-hop SSRF validation, redirect limits, content-type checks, and size limit.
+
         Returns:
             (html_text_or_none, status_code, content_type)
         """
         # 1. SSRF Validation BEFORE any connection attempt
-        valid_url = validate_target_url(url, resolver=self._dns_resolver)
+        current_url = validate_target_url(url, resolver=self._dns_resolver)
 
         headers = {
             "User-Agent": self.user_agent,
             "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
         }
 
-        # 2. Execute transport
-        if self._transport is not None:
-            raw_bytes, status_code, ctype = self._transport(valid_url, headers, self.read_timeout)
-        else:
-            # Default python standard library urllib with strict limits
-            req = urllib.request.Request(valid_url, headers=headers)
+        # 2. Execute single-hop requests with explicit redirect target SSRF re-validation
+        redirects_followed = 0
+        raw_bytes: bytes | None = None
+        status_code = 500
+        ctype = "text/html"
+
+        while True:
             try:
-                with urllib.request.urlopen(req, timeout=self.read_timeout) as resp:
-                    status_code = resp.status
-                    ctype = resp.headers.get_content_type() or "text/html"
-                    raw_bytes = resp.read(self.MAX_BYTES + 1)
-            except Exception as exc:
+                raw_bytes, status_code, ctype, resp_headers = self._perform_single_request(current_url, headers)
+            except httpx.HTTPError as exc:
                 return None, 500, f"FETCH_ERROR: {exc}"
+
+            if status_code in self.REDIRECT_STATUS_CODES:
+                normalized_headers = {str(k).lower(): str(v) for k, v in resp_headers.items()}
+                location = normalized_headers.get("location", "").strip()
+                if not location:
+                    raise ValueError(f"REDIRECT_MISSING_LOCATION: {status_code}")
+                if redirects_followed >= self.max_redirects:
+                    raise ValueError(f"TOO_MANY_REDIRECTS: exceeded max_redirects={self.max_redirects}")
+                next_url = urllib.parse.urljoin(current_url, location)
+                current_url = validate_target_url(next_url, resolver=self._dns_resolver)
+                redirects_followed += 1
+                continue
+            break
 
         # 3. Content-Type validation
         base_ctype = ctype.split(";")[0].strip().lower()
@@ -540,16 +599,17 @@ class SafeHttpFetcher:
             return None, status_code, f"UNSUPPORTED_CONTENT_TYPE: {base_ctype}"
 
         # 4. Size validation
-        if len(raw_bytes) > self.MAX_BYTES:
+        payload = raw_bytes if raw_bytes is not None else b""
+        if len(payload) > self.MAX_BYTES:
             return None, status_code, "PAYLOAD_TOO_LARGE"
 
         # 5. Decode text safely
         try:
-            html_text = raw_bytes.decode("utf-8")
+            html_text = payload.decode("utf-8")
         except UnicodeDecodeError:
             try:
-                html_text = raw_bytes.decode("latin-1")
-            except Exception:
+                html_text = payload.decode("latin-1")
+            except UnicodeDecodeError:
                 return None, status_code, "DECODING_ERROR"
 
         return html_text, status_code, base_ctype
