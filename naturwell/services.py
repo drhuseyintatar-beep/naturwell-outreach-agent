@@ -366,6 +366,7 @@ def build_outreach_draft_content(
 def build_qualified_partner_draft(
     lead: Any,
     preferred_language: str | None = None,
+    settings: Settings | None = None,
 ) -> tuple[str, list[str], str, dict[str, Any]]:
     """
     Generates strictly evidence-based B2B outreach draft copy for QUALIFIED_PARTNER leads.
@@ -407,60 +408,25 @@ def build_qualified_partner_draft(
     name = contact_name.strip() if contact_name else f"{company_name} Team"
     evidence_line = evidence[0].excerpt.strip() if evidence else sector.strip()
 
-    if "travelmed" in company_name.lower():
-        subjects = [
-            f"Exploring B2B Referral Alignment — {company_name} & Naturwell Healthcare",
-            f"Cross-Border Patient Transfer & Clinical Coordination — {company_name}",
-            f"Partnership Inquiry: Supporting {company_name} in Türkiye",
-        ]
-        body = (
-            f"Hello {name},\n\n"
-            f"We are reaching out having reviewed {company_name}'s established medical travel facilitation and patient transfer services connecting patients with international clinical destinations.\n\n"
-            f"Your structured coordination of patient logistics and cross-border clinical transfers demonstrates strong dedication to quality patient navigation.\n\n"
-            "Naturwell Healthcare coordinates trusted healthcare access in Türkiye, assisting international B2B facilitators with dedicated referral pathways and professional healthcare facilitation.\n\n"
-            "We would welcome exploring a collaborative referral partnership to support your patient intake with reliable clinical coordination and transparent communication in Türkiye.\n\n"
-            "Would a brief 15-minute introductory conversation next week be suitable to explore potential synergies for your team?\n\n"
-            "Kind regards,\n\n"
-            "Naturwell Healthcare Team\n"
-            "Partner Relations & Clinical Coordination\n"
-            "info@naturwell.com.tr"
-        )
-    elif "inaya" in company_name.lower():
-        subjects = [
-            f"B2B Healthcare Travel Partnership — {company_name} & Naturwell Healthcare",
-            f"Cross-Border Concierge Coordination: {company_name}",
-            f"Collaborative Patient Referral Framework — {company_name}",
-        ]
-        body = (
-            f"Hello {name},\n\n"
-            f"We are contacting you having noted {company_name}'s specialized healthcare concierge model and cross-border patient facilitation connecting European patients with specialized medical centers.\n\n"
-            f"Your dedicated zorgbemiddeling approach and patient-centered intake provide an excellent foundation for structured overseas care pathways.\n\n"
-            "Naturwell Healthcare coordinates professional healthcare access in Türkiye, supporting European B2B health tourism partners with dedicated referral pathways and professional healthcare facilitation.\n\n"
-            "We are reaching out to explore a referral partnership that can complement your existing European network with reliable, structured healthcare pathways in Türkiye.\n\n"
-            "Would a brief 15-minute introductory call next week be convenient to discuss potential referral collaboration?\n\n"
-            "Kind regards,\n\n"
-            "Naturwell Healthcare Team\n"
-            "Partner Relations & Clinical Coordination\n"
-            "info@naturwell.com.tr"
-        )
-    elif "pegasus" in company_name.lower():
-        subjects = [
-            f"GCC-to-Türkiye Patient Referral Collaboration — {company_name} & Naturwell",
-            f"Pediatric & Clinical Referral Alignment: {company_name}",
-            f"Partnership Inquiry: Cross-Border Patient Pathways — {company_name}",
-        ]
-        body = (
-            f"Hello {name},\n\n"
-            f"We are reaching out having reviewed {company_name}'s dedicated role as an international patient facilitator connecting GCC patients with specialized healthcare networks in Türkiye.\n\n"
-            f"Your structured patient coordination and focus on high-demand cross-border medical pathways reflect a strong commitment to seamless regional patient mobility.\n\n"
-            "Naturwell Healthcare coordinates trusted clinical access in Türkiye, assisting international referral partners with dedicated referral pathways and professional healthcare facilitation.\n\n"
-            "We would welcome discussing a collaborative B2B referral framework that strengthens your patient pathways with dependable clinical liaison and transparent coordination in Istanbul.\n\n"
-            "Would you be open to a brief 15-minute introductory call next week to discuss mutual opportunities?\n\n"
-            "Kind regards,\n\n"
-            "Naturwell Healthcare Team\n"
-            "Partner Relations & Clinical Coordination\n"
-            "info@naturwell.com.tr"
-        )
+    active_settings = settings if settings is not None else Settings.from_environment()
+    company_name_lower = company_name.lower()
+    format_vars = {
+        "company_name": company_name,
+        "name": name,
+        "evidence_line": evidence_line,
+    }
+    matched_template = next(
+        (
+            tmpl
+            for tmpl in active_settings.pilot_partner_templates
+            if tmpl.match_keyword.lower() in company_name_lower
+        ),
+        None,
+    )
+
+    if matched_template is not None:
+        subjects = [tmpl_sub.format(**format_vars) for tmpl_sub in matched_template.subject_templates]
+        body = matched_template.body_template.format(**format_vars)
     else:
         subjects = [
             f"Partnership Inquiry — {company_name} & Naturwell Healthcare",
@@ -494,6 +460,7 @@ def build_qualified_partner_draft(
 def generate_qualified_partner_outreach_drafts(
     repo: Repository,
     campaign_id: str = "pilot-discovery-2026",
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
     """
     Phase 6.5: Generates personalized, evidence-validated outreach drafts strictly for QUALIFIED_PARTNER leads.
@@ -583,7 +550,7 @@ def generate_qualified_partner_outreach_drafts(
             ))
 
         # 3. Generate evidence-backed draft copy
-        language, subjects, body_text, p_ctx = build_qualified_partner_draft(lead)
+        language, subjects, body_text, p_ctx = build_qualified_partner_draft(lead, settings=settings)
         selected_subject = subjects[0]
 
         # 4. Evidence Validation / Hallucination Guard

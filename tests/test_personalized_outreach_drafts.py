@@ -347,6 +347,120 @@ class TestPersonalizedOutreachDrafts(unittest.TestCase):
         send_count = self.repo._fetchone("SELECT count(*) as c FROM send_log")["c"]
         self.assertEqual(send_count, 0)
 
+    # 12. Characterization test locking exact output for all 3 pilot partners + generic fallback
+    def test_12_characterization_pilot_partner_templates_exact_output(self) -> None:
+        cases = [
+            (
+                {
+                    "company_name": "TravelMed UK",
+                    "contact_name": None,
+                    "market": "GB",
+                    "sector": "Medical Travel",
+                    "evidence": [Evidence("https://travelmed.co.uk", "Cross-border transfers", "service")],
+                },
+                "Exploring B2B Referral Alignment — TravelMed UK & Naturwell Healthcare",
+                "Hello TravelMed UK Team,\n\nWe are reaching out having reviewed TravelMed UK's established medical travel facilitation and patient transfer services connecting patients with international clinical destinations.",
+            ),
+            (
+                {
+                    "company_name": "Inaya Healthcare Facilitation",
+                    "contact_name": "Sara Van Dijk",
+                    "market": "NL",
+                    "sector": "Medical Tourism",
+                    "evidence": [Evidence("https://inayahealthcare.nl", "Zorgbemiddeling", "service")],
+                },
+                "B2B Healthcare Travel Partnership — Inaya Healthcare Facilitation & Naturwell Healthcare",
+                "Hello Sara Van Dijk,\n\nWe are contacting you having noted Inaya Healthcare Facilitation's specialized healthcare concierge model and cross-border patient facilitation connecting European patients with specialized medical centers.",
+            ),
+            (
+                {
+                    "company_name": "Pegasus Health Travel Dubai",
+                    "contact_name": None,
+                    "market": "AE",
+                    "sector": "Medical Travel",
+                    "evidence": [Evidence("https://pegasushealthtravel.ae", "GCC patient coordination", "service")],
+                },
+                "GCC-to-Türkiye Patient Referral Collaboration — Pegasus Health Travel Dubai & Naturwell",
+                "Hello Pegasus Health Travel Dubai Team,\n\nWe are reaching out having reviewed Pegasus Health Travel Dubai's dedicated role as an international patient facilitator connecting GCC patients with specialized healthcare networks in Türkiye.",
+            ),
+            (
+                {
+                    "company_name": "Nordic Care Bridge",
+                    "contact_name": None,
+                    "market": "SE",
+                    "sector": "Healthcare Travel",
+                    "evidence": [Evidence("https://nordiccare.se", "Nordic cross-border patient pathways", "service")],
+                },
+                "Partnership Inquiry — Nordic Care Bridge & Naturwell Healthcare",
+                "Hello Nordic Care Bridge Team,\n\nWe are contacting you having noted Nordic Care Bridge's public focus on 'Nordic cross-border patient pathways'.",
+            ),
+        ]
+
+        for lead_data, expected_sub_0, expected_body_prefix in cases:
+            lang, subjects, body, p_ctx = build_qualified_partner_draft(lead_data)
+            self.assertEqual(lang, "en")
+            self.assertEqual(len(subjects), 3)
+            self.assertEqual(subjects[0], expected_sub_0)
+            self.assertTrue(body.startswith(expected_body_prefix), f"Body mismatch: {body}")
+            self.assertTrue(body.endswith("Partner Relations & Clinical Coordination\ninfo@naturwell.com.tr"))
+            self.assertEqual(p_ctx["source"], "verified_website_evidence")
+
+    # 13. Pilot templates are externalized to config with zero hardcoded company branches in services.py (B9)
+    def test_13_pilot_partner_templates_driven_by_config_without_hardcoded_service_branches(self) -> None:
+        import inspect
+        from naturwell.config import PilotPartnerTemplate, Settings
+
+        src = inspect.getsource(build_qualified_partner_draft).lower()
+        for hardcoded in ("travelmed", "inaya", "pegasus"):
+            self.assertNotIn(hardcoded, src, f"Hardcoded pilot name '{hardcoded}' still present in services.py")
+
+        # Empty template config falls back to generic evidence-based template even for TravelMed UK
+        empty_settings = Settings(pilot_partner_templates=())
+        _, subs_generic, body_generic, _ = build_qualified_partner_draft(
+            {
+                "company_name": "TravelMed UK",
+                "contact_name": None,
+                "market": "GB",
+                "sector": "Medical Travel",
+                "evidence": [Evidence("https://travelmed.co.uk", "Cross-border transfers", "service")],
+            },
+            settings=empty_settings,
+        )
+        self.assertEqual(subs_generic[0], "Partnership Inquiry — TravelMed UK & Naturwell Healthcare")
+        self.assertIn("public focus on 'Cross-border transfers'", body_generic)
+
+        # Custom configured template renders without changing services.py
+        custom_settings = Settings(
+            pilot_partner_templates=(
+                PilotPartnerTemplate(
+                    match_keyword="nordiccare",
+                    subject_templates=(
+                        "Nordic Collaboration — {company_name} & Naturwell",
+                        "Patient Coordination: {company_name}",
+                        "Türkiye Referral Inquiry — {company_name}",
+                    ),
+                    body_template=(
+                        "Hello {name},\n\n"
+                        "Custom configured outreach for {company_name} highlighting '{evidence_line}'.\n\n"
+                        "Kind regards,\n\nNaturwell Healthcare Team\ninfo@naturwell.com.tr"
+                    ),
+                ),
+            )
+        )
+        _, subs_custom, body_custom, _ = build_qualified_partner_draft(
+            {
+                "company_name": "NordicCare Partners",
+                "contact_name": "Erik Lind",
+                "market": "SE",
+                "sector": "Medical Travel",
+                "evidence": [Evidence("https://nordiccare.se", "Nordic patient mobility", "service")],
+            },
+            settings=custom_settings,
+        )
+        self.assertEqual(subs_custom[0], "Nordic Collaboration — NordicCare Partners & Naturwell")
+        self.assertIn("Hello Erik Lind,", body_custom)
+        self.assertIn("highlighting 'Nordic patient mobility'", body_custom)
+
 
 if __name__ == "__main__":
     unittest.main()

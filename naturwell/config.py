@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,114 @@ def _load_dotenv(path: Path = Path(".env")) -> None:
 
 def _bool(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class PilotPartnerTemplate:
+    match_keyword: str
+    subject_templates: tuple[str, ...]
+    body_template: str
+
+
+DEFAULT_PILOT_PARTNER_TEMPLATES: tuple[PilotPartnerTemplate, ...] = (
+    PilotPartnerTemplate(
+        match_keyword="travelmed",
+        subject_templates=(
+            "Exploring B2B Referral Alignment — {company_name} & Naturwell Healthcare",
+            "Cross-Border Patient Transfer & Clinical Coordination — {company_name}",
+            "Partnership Inquiry: Supporting {company_name} in Türkiye",
+        ),
+        body_template=(
+            "Hello {name},\n\n"
+            "We are reaching out having reviewed {company_name}'s established medical travel facilitation and patient transfer services connecting patients with international clinical destinations.\n\n"
+            "Your structured coordination of patient logistics and cross-border clinical transfers demonstrates strong dedication to quality patient navigation.\n\n"
+            "Naturwell Healthcare coordinates trusted healthcare access in Türkiye, assisting international B2B facilitators with dedicated referral pathways and professional healthcare facilitation.\n\n"
+            "We would welcome exploring a collaborative referral partnership to support your patient intake with reliable clinical coordination and transparent communication in Türkiye.\n\n"
+            "Would a brief 15-minute introductory conversation next week be suitable to explore potential synergies for your team?\n\n"
+            "Kind regards,\n\n"
+            "Naturwell Healthcare Team\n"
+            "Partner Relations & Clinical Coordination\n"
+            "info@naturwell.com.tr"
+        ),
+    ),
+    PilotPartnerTemplate(
+        match_keyword="inaya",
+        subject_templates=(
+            "B2B Healthcare Travel Partnership — {company_name} & Naturwell Healthcare",
+            "Cross-Border Concierge Coordination: {company_name}",
+            "Collaborative Patient Referral Framework — {company_name}",
+        ),
+        body_template=(
+            "Hello {name},\n\n"
+            "We are contacting you having noted {company_name}'s specialized healthcare concierge model and cross-border patient facilitation connecting European patients with specialized medical centers.\n\n"
+            "Your dedicated zorgbemiddeling approach and patient-centered intake provide an excellent foundation for structured overseas care pathways.\n\n"
+            "Naturwell Healthcare coordinates professional healthcare access in Türkiye, supporting European B2B health tourism partners with dedicated referral pathways and professional healthcare facilitation.\n\n"
+            "We are reaching out to explore a referral partnership that can complement your existing European network with reliable, structured healthcare pathways in Türkiye.\n\n"
+            "Would a brief 15-minute introductory call next week be convenient to discuss potential referral collaboration?\n\n"
+            "Kind regards,\n\n"
+            "Naturwell Healthcare Team\n"
+            "Partner Relations & Clinical Coordination\n"
+            "info@naturwell.com.tr"
+        ),
+    ),
+    PilotPartnerTemplate(
+        match_keyword="pegasus",
+        subject_templates=(
+            "GCC-to-Türkiye Patient Referral Collaboration — {company_name} & Naturwell",
+            "Pediatric & Clinical Referral Alignment: {company_name}",
+            "Partnership Inquiry: Cross-Border Patient Pathways — {company_name}",
+        ),
+        body_template=(
+            "Hello {name},\n\n"
+            "We are reaching out having reviewed {company_name}'s dedicated role as an international patient facilitator connecting GCC patients with specialized healthcare networks in Türkiye.\n\n"
+            "Your structured patient coordination and focus on high-demand cross-border medical pathways reflect a strong commitment to seamless regional patient mobility.\n\n"
+            "Naturwell Healthcare coordinates trusted clinical access in Türkiye, assisting international referral partners with dedicated referral pathways and professional healthcare facilitation.\n\n"
+            "We would welcome discussing a collaborative B2B referral framework that strengthens your patient pathways with dependable clinical liaison and transparent coordination in Istanbul.\n\n"
+            "Would you be open to a brief 15-minute introductory call next week to discuss mutual opportunities?\n\n"
+            "Kind regards,\n\n"
+            "Naturwell Healthcare Team\n"
+            "Partner Relations & Clinical Coordination\n"
+            "info@naturwell.com.tr"
+        ),
+    ),
+)
+
+
+def _load_pilot_partner_templates(raw_json: str | None) -> tuple[PilotPartnerTemplate, ...]:
+    """Load configured pilot partner outreach templates or fall back to defaults."""
+    if raw_json is None or not raw_json.strip():
+        return DEFAULT_PILOT_PARTNER_TEMPLATES
+    try:
+        parsed = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError("PILOT_PARTNER_TEMPLATES_JSON must be valid JSON.") from exc
+    if not isinstance(parsed, list):
+        raise ValueError("PILOT_PARTNER_TEMPLATES_JSON must be a JSON array.")
+    templates: list[PilotPartnerTemplate] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            raise ValueError("Each pilot partner template entry must be a JSON object.")
+        match_keyword = item.get("match_keyword")
+        subject_templates = item.get("subject_templates")
+        body_template = item.get("body_template")
+        if not isinstance(match_keyword, str) or not match_keyword.strip():
+            raise ValueError("Each pilot partner template requires a non-empty match_keyword string.")
+        if (
+            not isinstance(subject_templates, list)
+            or not subject_templates
+            or not all(isinstance(s, str) and s.strip() for s in subject_templates)
+        ):
+            raise ValueError("Each pilot partner template requires non-empty subject_templates strings.")
+        if not isinstance(body_template, str) or not body_template.strip():
+            raise ValueError("Each pilot partner template requires a non-empty body_template string.")
+        templates.append(
+            PilotPartnerTemplate(
+                match_keyword=match_keyword.strip(),
+                subject_templates=tuple(subject_templates),
+                body_template=body_template,
+            )
+        )
+    return tuple(templates)
 
 
 @dataclass(frozen=True)
@@ -93,6 +202,9 @@ class Settings:
     ai_max_output_tokens: int = 1000
     run_live_provider_tests: bool = False
 
+    # Pilot Partner Outreach Templates (configurable replacement for hardcoded partner branches)
+    pilot_partner_templates: tuple[PilotPartnerTemplate, ...] = DEFAULT_PILOT_PARTNER_TEMPLATES
+
     @property
     def from_address(self) -> str:
         return f"{self.email_from_name} <{self.hostinger_email}>"
@@ -160,6 +272,14 @@ class Settings:
         if self.ai_max_output_tokens <= 0:
             raise ValueError("AI_MAX_OUTPUT_TOKENS must be positive.")
 
+        for template in self.pilot_partner_templates:
+            if not template.match_keyword or not template.match_keyword.strip():
+                raise ValueError("PILOT_PARTNER_TEMPLATES entries must have non-empty match_keyword.")
+            if not template.subject_templates or any(not s.strip() for s in template.subject_templates):
+                raise ValueError("PILOT_PARTNER_TEMPLATES entries must have non-empty subject_templates.")
+            if not template.body_template or not template.body_template.strip():
+                raise ValueError("PILOT_PARTNER_TEMPLATES entries must have non-empty body_template.")
+
     def safe_dict(self) -> dict[str, Any]:
         """
         Return safe non-secret configuration metadata for operational introspection.
@@ -216,6 +336,7 @@ class Settings:
             "live_search_pilot_enabled": self.live_search_pilot_enabled,
             "ai_max_output_tokens": self.ai_max_output_tokens,
             "run_live_provider_tests": self.run_live_provider_tests,
+            "pilot_partner_template_keywords": [t.match_keyword for t in self.pilot_partner_templates],
         }
 
     @classmethod
@@ -283,6 +404,7 @@ class Settings:
             ai_provider_base_url=os.getenv("AI_PROVIDER_BASE_URL", ""),
             ai_max_output_tokens=int(os.getenv("AI_MAX_OUTPUT_TOKENS", "1000")),
             run_live_provider_tests=_bool("RUN_LIVE_PROVIDER_TESTS", False),
+            pilot_partner_templates=_load_pilot_partner_templates(os.getenv("PILOT_PARTNER_TEMPLATES_JSON")),
         )
         settings.validate()
         return settings
