@@ -4110,6 +4110,48 @@ class Repository:
         finally:
             cursor.close()
 
+    def claim_execution_intent_for_send(self, intent_id: str) -> bool:
+        """Atomically reserve the right to transmit a live intent.
+
+        Moves the intent to ``sending`` only if it is still ``created`` or
+        ``eligible`` and no other intent for the same recipient is ``sending``
+        or ``executed``. ``BEGIN IMMEDIATE`` takes SQLite's write lock before
+        the check, so two concurrent requests cannot both pass it: exactly one
+        caller gets True and may contact SMTP.
+        """
+        conn = self._connection
+        cursor = conn.cursor()
+        try:
+            cursor.execute("BEGIN IMMEDIATE;")
+            cursor.execute("SELECT recipient_id, status FROM execution_intents WHERE id = ?", (intent_id,))
+            row = cursor.fetchone()
+            if not row or row["status"] not in ("created", "eligible"):
+                conn.rollback()
+                return False
+            cursor.execute(
+                """
+                SELECT 1 FROM execution_intents
+                WHERE recipient_id = ? AND id != ? AND status IN ('sending', 'executed')
+                LIMIT 1
+                """,
+                (row["recipient_id"], intent_id),
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return False
+            cursor.execute(
+                "UPDATE execution_intents SET status = 'sending' WHERE id = ? AND status IN ('created', 'eligible')",
+                (intent_id,),
+            )
+            claimed = cursor.rowcount == 1
+            conn.commit()
+            return claimed
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
     def update_execution_intent_status(
         self,
         intent_id: str,
@@ -4142,7 +4184,10 @@ class Repository:
             allowed = False
             if curr_status == "created" and status in ("eligible", "blocked", "cancelled"):
                 allowed = True
-            elif curr_status == "eligible" and status in ("simulated", "executed", "failed", "cancelled"):
+            elif curr_status == "eligible" and status in ("simulated", "executed", "failed", "cancelled", "blocked"):
+                allowed = True
+            elif curr_status == "sending" and status in ("executed", "failed"):
+                # Set only by claim_execution_intent_for_send; resolves to the SMTP outcome.
                 allowed = True
 
             if not allowed:

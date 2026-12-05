@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 from typing import Any, Callable
 import urllib.robotparser
 
+import httpcore
 import httpx
 
 from .models import Evidence
@@ -157,6 +158,76 @@ def validate_target_url(url: str, resolver: Callable[[str], list[str]] | None = 
             raise ValueError(f"SSRF_BLOCKED_RESOLVED_IP: {hostname} -> {ip_str}")
 
     return norm_url
+
+
+def _default_resolver(hostname: str) -> list[str]:
+    addr_info = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    return list(dict.fromkeys(info[4][0] for info in addr_info))
+
+
+class PinnedResolutionBackend(httpcore.SyncBackend):
+    """httpcore network backend that validates the address it actually connects to.
+
+    ``validate_target_url`` checks a hostname before the request, but the HTTP
+    client would otherwise resolve it again when it connects. A DNS server that
+    answers with a public IP first and a private one second (DNS rebinding)
+    could then steer the request into the internal network. This backend
+    resolves once, rejects the connection if any resolved address is not
+    public, and connects to that same validated IP. TLS SNI and certificate
+    checks still use the original hostname, because httpcore passes it to
+    ``start_tls`` separately from the TCP connect.
+    """
+
+    def __init__(self, resolver: Callable[[str], list[str]] | None = None) -> None:
+        self._resolver = resolver or _default_resolver
+
+    def resolve_and_validate(self, host: str) -> str:
+        host = host.strip("[]")
+        try:
+            ipaddress.ip_address(host)
+            candidates = [host]
+        except ValueError:
+            try:
+                candidates = self._resolver(host)
+            except Exception as exc:
+                raise httpcore.ConnectError(f"DNS_RESOLUTION_FAILED: {host}") from exc
+        if not candidates:
+            raise httpcore.ConnectError(f"NO_IP_RESOLVED: {host}")
+        for ip_str in candidates:
+            if not is_ip_allowed(ip_str):
+                raise httpcore.ConnectError(f"SSRF_BLOCKED_AT_CONNECT: {host} -> {ip_str}")
+        return candidates[0]
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        pinned_ip = self.resolve_and_validate(host)
+        return super().connect_tcp(
+            pinned_ip,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+
+def build_pinned_transport(resolver: Callable[[str], list[str]] | None = None) -> httpx.HTTPTransport:
+    """Return an httpx transport whose connections go through PinnedResolutionBackend.
+
+    Fails closed: if the installed httpx/httpcore no longer exposes the pool's
+    network backend, construction raises instead of silently losing the check.
+    """
+    transport = httpx.HTTPTransport(trust_env=False)
+    pool = getattr(transport, "_pool", None)
+    if pool is None or not hasattr(pool, "_network_backend"):
+        raise RuntimeError("PINNED_TRANSPORT_UNSUPPORTED: httpx/httpcore internals changed")
+    pool._network_backend = PinnedResolutionBackend(resolver)
+    return transport
 
 
 # --- HTML Content Extractor (Zero JavaScript / Safe Parser) ---
@@ -533,10 +604,12 @@ class SafeHttpFetcher:
             raise ValueError("INVALID_TRANSPORT_RESPONSE")
 
         timeout = httpx.Timeout(self.read_timeout, connect=self.connect_timeout)
+        transport = self._httpx_transport or build_pinned_transport(self._dns_resolver)
         with httpx.Client(
             follow_redirects=False,
             timeout=timeout,
-            transport=self._httpx_transport,
+            transport=transport,
+            trust_env=False,
         ) as client:
             with client.stream("GET", url, headers=headers) as resp:
                 status_code = resp.status_code

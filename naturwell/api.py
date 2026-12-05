@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import dataclasses
+import html
 import json
 import time
+import urllib.parse
 from typing import Any
 from uuid import uuid4
 from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .ai_providers import (
@@ -163,6 +165,7 @@ from .schemas import (
 from .ai_providers import AIGenerationRequest
 from .outreach_orchestrator import LeadPriorityEngine, OutreachEligibilityEngine, OutreachOrchestrator
 from .provider_gateway import ProviderErrorCode, ProviderException, registry
+from .unsubscribe import verify_token as verify_unsubscribe_token
 from .services import (
     OutboundMailer,
     build_draft,
@@ -2884,6 +2887,55 @@ def promote_all_candidates_endpoint(
         candidate_ids=payload.candidate_ids,
     )
 
+
+
+# --- Recipient opt-out (public, token-bound) ---
+def _unsubscribe_page(title: str, message: str, form_token: str | None = None, status_code: int = 200) -> HTMLResponse:
+    form = ""
+    if form_token:
+        form = (
+            f'<form method="post" action="/unsubscribe?t={html.escape(urllib.parse.quote(form_token))}">'
+            '<button type="submit">Abmelden / Unsubscribe</button></form>'
+        )
+    body = (
+        "<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"robots\" content=\"noindex\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        f"<title>{html.escape(title)}</title>"
+        "<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;"
+        "color:#1f2937}button{padding:.6rem 1.2rem;font-size:1rem;cursor:pointer}</style></head><body>"
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p>{form}</body></html>"
+    )
+    return HTMLResponse(content=body, status_code=status_code)
+
+
+@app.get("/unsubscribe", include_in_schema=False)
+def unsubscribe_confirm_page(t: str = Query("", max_length=512)) -> HTMLResponse:
+    # GET only shows a confirmation button: mail scanners that prefetch links
+    # must not unsubscribe anyone. The POST below performs the opt-out.
+    email = verify_unsubscribe_token(t, settings.unsubscribe_secret)
+    if not email:
+        return _unsubscribe_page("Link ungültig / Invalid link", "Dieser Abmeldelink ist ungültig. This unsubscribe link is not valid.", status_code=400)
+    return _unsubscribe_page(
+        "Abmelden / Unsubscribe",
+        f"{email} wird keine weiteren Nachrichten von Naturwell Healthcare erhalten. "
+        f"{email} will not receive further messages from Naturwell Healthcare.",
+        form_token=t,
+    )
+
+
+@app.post("/unsubscribe", include_in_schema=False)
+def unsubscribe_execute(t: str = Query("", max_length=512)) -> HTMLResponse:
+    # Serves both the confirmation form and RFC 8058 one-click POSTs from mail clients.
+    email = verify_unsubscribe_token(t, settings.unsubscribe_secret)
+    if not email:
+        return _unsubscribe_page("Link ungültig / Invalid link", "Dieser Abmeldelink ist ungültig. This unsubscribe link is not valid.", status_code=400)
+    if not repo.is_suppressed(email):
+        repo.add_suppression(email, "unsubscribe_link", "recipient")
+    return _unsubscribe_page(
+        "Abgemeldet / Unsubscribed",
+        "Sie erhalten keine weiteren Nachrichten von uns. You will not receive further messages from us.",
+    )
 
 
 # --- Suppressions ---

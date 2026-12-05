@@ -307,7 +307,7 @@ class OutreachReviewQueueItem:
     updated_at: str | None = None
 
 
-ExecutionIntentStatus = Literal["created", "eligible", "blocked", "simulated", "executed", "failed", "cancelled"]
+ExecutionIntentStatus = Literal["created", "eligible", "sending", "blocked", "simulated", "executed", "failed", "cancelled"]
 
 
 @dataclass(frozen=True)

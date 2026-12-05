@@ -16,10 +16,10 @@ def _counted_statuses(simulation_only: bool) -> str:
     """SQL literal list of intent statuses that count as a prior send.
 
     Dry runs count both simulated and executed intents (unchanged behaviour).
-    Live sends count only executed intents, so a rehearsal never blocks the
-    real send it rehearsed. Values are constants, never user input.
+    Live sends count only live intents (in flight or executed), so a rehearsal
+    never blocks the real send it rehearsed. Values are constants, never user input.
     """
-    return "'simulated', 'executed'" if simulation_only else "'executed'"
+    return "'simulated', 'executed'" if simulation_only else "'sending', 'executed'"
 
 
 class EligibilityResult(NamedTuple):

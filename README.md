@@ -10,9 +10,11 @@ An isolated, outbound-only B2B outreach backend for Naturwell Healthcare. It doe
 - Website/contact duplicate protection and suppression checks happen before qualification, promotion, and sending.
 - Discovery candidates are **never automatically promoted** to leads. Explicit operator promotion is required.
 - SMTP secrets are read only from `.env`; they are never logged, stored in summaries, or committed.
-- Web scraper operations enforce pre-connection SSRF validation (re-checked on every redirect hop), `robots.txt` policy, payload size limits (1 MB), and connection timeouts. Known limitation: the target is resolved once for validation and again by the HTTP client, so DNS rebinding between the two lookups is not yet prevented.
+- Web scraper operations enforce pre-connection SSRF validation (re-checked on every redirect hop), `robots.txt` policy, payload size limits (1 MB), and connection timeouts. Connections are pinned: the HTTP client connects only to an address that was resolved and validated at connect time, so DNS rebinding cannot redirect a fetch to a private address.
 - Draft validation is fail-closed: new drafts start `pending`, any content edit resets them to `pending` and re-runs the hallucination guard, and live execution requires `passed`.
 - Audit identities (`approved_by`, `rejected_by`, editors) always come from the authenticated caller; an `actor` field in a request body is ignored.
+- Live sends are claimed atomically per recipient (`sending` state under SQLite's write lock), so concurrent requests cannot send twice.
+- Every live mail carries an opt-out footer in its language and a `List-Unsubscribe` header (`mailto:` always; an HTTPS one-click link with `List-Unsubscribe-Post` when `PUBLIC_BASE_URL` and `UNSUBSCRIBE_SECRET` are set). `GET /unsubscribe` shows a confirmation; `POST /unsubscribe` adds the address to the suppression list. Opt-out replies by mail still need to be entered as suppressions by an operator.
 
 ## Architecture
 

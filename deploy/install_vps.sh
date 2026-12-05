@@ -73,6 +73,7 @@ replacements = {
     "API_KEY_OPERATOR=REPLACE_WITH_OPERATOR_API_KEY": f"API_KEY_OPERATOR={secrets.token_hex(32)}",
     "API_KEY_REVIEWER=REPLACE_WITH_REVIEWER_API_KEY": f"API_KEY_REVIEWER={secrets.token_hex(32)}",
     "API_KEY_VIEWER=REPLACE_WITH_VIEWER_API_KEY": f"API_KEY_VIEWER={secrets.token_hex(32)}",
+    "UNSUBSCRIBE_SECRET=REPLACE_WITH_64_CHAR_HEX_SECRET": f"UNSUBSCRIBE_SECRET={secrets.token_hex(32)}",
 }
 for old, new in replacements.items():
     if old not in text:

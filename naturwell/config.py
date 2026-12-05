@@ -144,6 +144,11 @@ class Settings:
     smtp_port: int = 465
     email_from_name: str = "Naturwell Healthcare"
     test_recipient: str = ""
+    # Opt-out links: public HTTPS base URL of this service and the HMAC secret
+    # that signs per-recipient unsubscribe tokens. Without them, mails still
+    # carry a mailto: List-Unsubscribe and a reply-to-unsubscribe footer.
+    public_base_url: str = ""
+    unsubscribe_secret: str = ""
 
     # Phase 2B Live Discovery Settings (Controlled, SSRF-safe defaults)
     discovery_user_agent: str = "NaturwellOutreachBot/2.0 (+https://naturwell.com.tr/bot; bot@naturwell.com.tr)"
@@ -303,6 +308,8 @@ class Settings:
             "smtp_port": self.smtp_port,
             "email_from_name": self.email_from_name,
             "test_recipient_configured": bool(self.test_recipient),
+            "public_base_url": self.public_base_url,
+            "unsubscribe_link_configured": bool(self.public_base_url and self.unsubscribe_secret),
             "discovery_user_agent": self.discovery_user_agent,
             "discovery_request_timeout": self.discovery_request_timeout,
             "discovery_max_pages_per_site": self.discovery_max_pages_per_site,
@@ -368,6 +375,13 @@ class Settings:
             smtp_port=int(os.getenv("HOSTINGER_SMTP_PORT") or os.getenv("SMTP_PORT", "465")),
             email_from_name=os.getenv("EMAIL_FROM_NAME", "Naturwell Healthcare"),
             test_recipient=os.getenv("TEST_RECIPIENT", ""),
+            public_base_url=os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/"),
+            unsubscribe_secret=(
+                os.getenv("UNSUBSCRIBE_SECRET")
+                or os.getenv("NATURWELL_AUTH_SIGNING_SECRET")
+                or os.getenv("AUTH_SECRET_KEY")
+                or ""
+            ).strip(),
             discovery_user_agent=os.getenv(
                 "DISCOVERY_USER_AGENT",
                 "NaturwellOutreachBot/2.0 (+https://naturwell.com.tr/bot; bot@naturwell.com.tr)",
