@@ -364,8 +364,8 @@ class Settings:
             outreach_send_kill_switch=_bool("OUTREACH_SEND_KILL_SWITCH", True),
             hostinger_email=os.getenv("HOSTINGER_EMAIL", "info@naturwell.com.tr"),
             hostinger_email_password=os.getenv("HOSTINGER_EMAIL_PASSWORD", ""),
-            smtp_host=os.getenv("HOSTINGER_SMTP_HOST", "smtp.hostinger.com"),
-            smtp_port=int(os.getenv("HOSTINGER_SMTP_PORT", "465")),
+            smtp_host=os.getenv("HOSTINGER_SMTP_HOST") or os.getenv("SMTP_HOST", "smtp.hostinger.com"),
+            smtp_port=int(os.getenv("HOSTINGER_SMTP_PORT") or os.getenv("SMTP_PORT", "465")),
             email_from_name=os.getenv("EMAIL_FROM_NAME", "Naturwell Healthcare"),
             test_recipient=os.getenv("TEST_RECIPIENT", ""),
             discovery_user_agent=os.getenv(
@@ -419,11 +419,11 @@ class Settings:
             ai_max_output_tokens=int(os.getenv("AI_MAX_OUTPUT_TOKENS", "1000")),
             run_live_provider_tests=_bool("RUN_LIVE_PROVIDER_TESTS", False),
             pilot_partner_templates=_load_pilot_partner_templates(os.getenv("PILOT_PARTNER_TEMPLATES_JSON")),
-            auth_signing_secret=os.getenv("NATURWELL_AUTH_SIGNING_SECRET", ""),
-            admin_api_key=os.getenv("NATURWELL_ADMIN_API_KEY", ""),
-            operator_api_key=os.getenv("NATURWELL_OPERATOR_API_KEY", ""),
-            reviewer_api_key=os.getenv("NATURWELL_REVIEWER_API_KEY", ""),
-            viewer_api_key=os.getenv("NATURWELL_VIEWER_API_KEY", ""),
+            auth_signing_secret=os.getenv("NATURWELL_AUTH_SIGNING_SECRET") or os.getenv("AUTH_SECRET_KEY", ""),
+            admin_api_key=os.getenv("NATURWELL_ADMIN_API_KEY") or os.getenv("API_KEY_ADMIN", ""),
+            operator_api_key=os.getenv("NATURWELL_OPERATOR_API_KEY") or os.getenv("API_KEY_OPERATOR", ""),
+            reviewer_api_key=os.getenv("NATURWELL_REVIEWER_API_KEY") or os.getenv("API_KEY_REVIEWER", ""),
+            viewer_api_key=os.getenv("NATURWELL_VIEWER_API_KEY") or os.getenv("API_KEY_VIEWER", ""),
         )
         settings.validate()
         return settings

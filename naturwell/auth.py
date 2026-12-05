@@ -167,15 +167,16 @@ def _load_configured_api_keys() -> list[tuple[str, str, str]]:
     """Return configured (api_key, actor, role) tuples from environment."""
     entries: list[tuple[str, str, str]] = []
     env_mapping = (
-        ("NATURWELL_ADMIN_API_KEY", "admin-api-key", Role.ADMIN.value),
-        ("NATURWELL_OPERATOR_API_KEY", "operator-api-key", Role.OPERATOR.value),
-        ("NATURWELL_REVIEWER_API_KEY", "reviewer-api-key", Role.REVIEWER.value),
-        ("NATURWELL_VIEWER_API_KEY", "viewer-api-key", Role.VIEWER.value),
+        (("NATURWELL_ADMIN_API_KEY", "API_KEY_ADMIN"), "admin-api-key", Role.ADMIN.value),
+        (("NATURWELL_OPERATOR_API_KEY", "API_KEY_OPERATOR"), "operator-api-key", Role.OPERATOR.value),
+        (("NATURWELL_REVIEWER_API_KEY", "API_KEY_REVIEWER"), "reviewer-api-key", Role.REVIEWER.value),
+        (("NATURWELL_VIEWER_API_KEY", "API_KEY_VIEWER"), "viewer-api-key", Role.VIEWER.value),
     )
-    for env_name, default_actor, role_val in env_mapping:
-        key_val = os.getenv(env_name, "").strip()
-        if key_val:
-            entries.append((key_val, default_actor, role_val))
+    for env_names, default_actor, role_val in env_mapping:
+        for env_name in env_names:
+            key_val = os.getenv(env_name, "").strip()
+            if key_val:
+                entries.append((key_val, default_actor, role_val))
 
     raw_json = os.getenv("NATURWELL_API_TOKENS_JSON", "").strip()
     if raw_json:
@@ -214,7 +215,11 @@ def authenticate_token(token: str) -> dict[str, str] | None:
     if matched is not None:
         return matched
 
-    signing_secret = os.getenv("NATURWELL_AUTH_SIGNING_SECRET", "").strip()
+    signing_secret = (
+        os.getenv("NATURWELL_AUTH_SIGNING_SECRET")
+        or os.getenv("AUTH_SECRET_KEY")
+        or ""
+    ).strip()
     if signing_secret:
         return verify_signed_token(cleaned, signing_secret)
     return None
