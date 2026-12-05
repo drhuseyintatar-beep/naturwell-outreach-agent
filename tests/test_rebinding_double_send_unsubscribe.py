@@ -44,6 +44,26 @@ class PinnedResolutionTests(unittest.TestCase):
             backend.connect_tcp("klinik.example.de", 443, timeout=5.0)
         self.assertEqual(parent.call_args.args[0], PUBLIC_IP)
 
+    def test_falls_back_across_validated_addresses_ipv4_first(self) -> None:
+        backend = PinnedResolutionBackend(resolver=lambda host: ["2606:2800:220:1::1", PUBLIC_IP, "93.184.216.35"])
+        tried: list[str] = []
+
+        def fake_connect(self_, ip, port, **kwargs):
+            tried.append(ip)
+            if ip == PUBLIC_IP:
+                raise httpcore.ConnectError("unreachable")
+            return "stream"
+
+        with mock.patch.object(httpcore.SyncBackend, "connect_tcp", fake_connect):
+            self.assertEqual(backend.connect_tcp("klinik.example.de", 443), "stream")
+        self.assertEqual(tried, [PUBLIC_IP, "93.184.216.35"])
+
+    def test_all_addresses_failing_raises_last_error(self) -> None:
+        backend = PinnedResolutionBackend(resolver=lambda host: [PUBLIC_IP, "2606:2800:220:1::1"])
+        with mock.patch.object(httpcore.SyncBackend, "connect_tcp", side_effect=httpcore.ConnectError("down")):
+            with self.assertRaises(httpcore.ConnectError):
+                backend.connect_tcp("klinik.example.de", 443)
+
     def test_rebinding_between_validation_and_connect_is_blocked(self) -> None:
         answers = iter([[PUBLIC_IP], ["169.254.169.254"]])
         fetcher = SafeHttpFetcher(dns_resolver=lambda host: next(answers))
