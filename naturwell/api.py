@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import json
+import re
 import time
 import urllib.parse
 from typing import Any
@@ -2363,7 +2364,13 @@ def run_discovery_endpoint(
 
     except Exception as exc:
         systemic_error = str(exc)
-        metrics.add_error(f"SYSTEMIC_FAILURE: {type(exc).__name__}")
+        reason_code = str(exc).split(":", 1)[0].strip()
+        if isinstance(exc, ValueError) and re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", reason_code):
+            # Configuration errors such as SEARCH_API_KEY_REQUIRED are safe,
+            # fixed codes; show them so operators know what to fix.
+            metrics.add_error(f"SYSTEMIC_FAILURE: {reason_code}")
+        else:
+            metrics.add_error(f"SYSTEMIC_FAILURE: {type(exc).__name__}")
 
     end_perf = time.perf_counter()
     duration_ms = int((end_perf - start_perf) * 1000)

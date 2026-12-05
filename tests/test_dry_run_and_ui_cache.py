@@ -41,6 +41,18 @@ class DryRunAndCacheTests(unittest.TestCase):
         self.assertGreater(body["candidates_qualified"], 0)
         self.assertEqual(self.repo._connection.execute("SELECT COUNT(*) FROM discovery_candidates").fetchone()[0], 0)
 
+    def test_live_run_without_search_key_reports_reason(self) -> None:
+        res = self.client.post("/discovery/run", json={
+            "adapter_type": "live", "search_provider": "live", "query": "Patientenvermittlung Deutschland",
+            "market": "DE", "limit": 5, "search_depth": 1, "fetch_impressum": False,
+            "auto_qualify": False, "dry_run": True,
+        })
+        self.assertEqual(res.status_code, 200, res.text)
+        run = self.repo._connection.execute(
+            "SELECT error_summary FROM discovery_runs ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()[0]
+        self.assertIn("SEARCH_API_KEY_REQUIRED", run)
+
     def test_control_center_assets_revalidate(self) -> None:
         for path in ("/control-center", "/static/app.js", "/static/styles.css"):
             res = self.client.get(path)
