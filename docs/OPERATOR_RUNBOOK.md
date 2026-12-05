@@ -270,6 +270,19 @@ curl -sf -X POST "${BASE_URL}/outreach/execution/execute" \
 
 ## Bölüm 6 — İzleme, Yedek Geri Yükleme ve Acil Durdurma (Kill-Switch)
 
+### Abonelikten Çıkma (Opt-Out)
+- Her canlı e-posta, dilinde bir abonelikten çıkma altbilgisi ve `List-Unsubscribe` başlığı taşır.
+- `PUBLIC_BASE_URL` ve `UNSUBSCRIBE_SECRET` ayarlıysa alıcı bağlantıya tıklayıp onayladığında (`POST /unsubscribe`) adresi otomatik olarak suppression listesine eklenir; kayıt `unsubscribe_link` nedeniyle denetim günlüğüne düşer.
+- Sistem gelen kutusunu okumaz. "Abmelden / unsubscribe" yanıtlarını ve `mailto:` çıkış taleplerini her gün kontrol edip elle ekleyin:
+
+```bash
+curl -sf -X POST "${BASE_URL}/suppressions" \
+  -H "Authorization: Bearer ${API_KEY_OPERATOR}" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"kontakt@example.de","reason":"opt_out_reply"}' | python3 -m json.tool
+```
+- `UNSUBSCRIBE_SECRET` değiştirilirse daha önce gönderilmiş bağlantılar geçersiz olur.
+
 ### Günlük İzleme
 ```bash
 # Gönderim kayıtlarını incele (AUDIT_READ)

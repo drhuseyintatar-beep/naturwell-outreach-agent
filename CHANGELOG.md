@@ -2,6 +2,19 @@
 
 Bu sürüm notu, `naturwell-outreach-agent` (`agent/final-production-backup`) dalında gerçekleştirilen `B1`–`B9` denetim bulgularının ve `R1`–`R7` güvenlik/çalışabilirlik sertleştirmeleri ile Hostinger VPS `deploy/` üretim paketinin kapsamlı özetidir.
 
+## [Unreleased / Rebinding, Double-Send and Opt-Out]
+
+### Security
+- **Ö2 — DNS rebinding:** `SafeHttpFetcher` artık `PinnedResolutionBackend` kullanan bir httpx transport ile bağlanır: adres bağlantı anında çözülür, tüm IP'ler `is_ip_allowed` ile doğrulanır ve doğrulanan IP'ye bağlanılır. TLS SNI/sertifika kontrolü orijinal alan adıyla yapılır. Ortam proxy'leri (`trust_env`) kapatıldı. httpx/httpcore iç yapısı değişirse transport kurulumu hata verir (fail-closed).
+- **Ö6 — Eşzamanlı çift gönderim:** `claim_execution_intent_for_send` alıcı başına `BEGIN IMMEDIATE` altında `sending` durumunu atomik olarak alır; yalnızca kazanan istek SMTP'ye bağlanır, diğeri `SEND_ALREADY_IN_PROGRESS` ile engellenir. Canlı uygunluk `sending` intent'leri de önceki gönderim sayar.
+
+### Added
+- **Abonelikten çıkma:** Canlı e-postalara dil bazlı (DE/EN/TR) altbilgi ve `List-Unsubscribe` başlığı eklenir. `PUBLIC_BASE_URL` + `UNSUBSCRIBE_SECRET` ayarlıysa HMAC imzalı tek tık bağlantısı ve `List-Unsubscribe-Post` (RFC 8058); değilse `mailto:` ve "yanıtlayarak çıkın" metni. Kimlik doğrulamasız `GET /unsubscribe` (yalnızca onay sayfası) ve `POST /unsubscribe` (suppression ekler).
+- `install_vps.sh` `UNSUBSCRIBE_SECRET` üretir.
+
+### Tests
+- `tests/test_rebinding_double_send_unsubscribe.py` (12 test).
+
 ## [Unreleased / Code Review Fixes]
 
 ### Fixed

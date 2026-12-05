@@ -828,7 +828,8 @@ body {
 .p-2 { padding: 8px; }
 
 /* Operator sign-in (API key / signed token) */
-.auth-form { display: inline-flex; align-items: center; gap: 0.5rem; margin-right: 0.5rem; }
+.auth-form { display: inline-flex; align-items: center; gap: 0.5rem; margin-right: 0.5rem; white-space: nowrap; }
+.auth-form [hidden] { display: none !important; }
 .auth-input {
   width: 12rem; padding: 0.45rem 0.6rem; border-radius: 6px;
   border: 1px solid var(--border-color, #334155); background: transparent; color: inherit; font: inherit;
