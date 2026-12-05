@@ -1,6 +1,29 @@
 # Naturwell Outreach Agent — Hostinger VPS Deployment Guide
 
-## 1. Prerequisites & Directories
+## Tek Komutla VPS Kurulumu (`sudo ./deploy/install_vps.sh`)
+
+```bash
+sudo ./deploy/install_vps.sh
+```
+
+`install_vps.sh` betiği şu adımları idempotent olarak yürütür:
+- `naturwell` sistem kullanıcısını ve `/opt/naturwell-outreach-agent`, `/var/lib/naturwell-outreach`, `/var/backups/naturwell-outreach`, `/var/www/certbot` dizinlerini oluşturur.
+- `.venv` sanal ortamını kurup `requirements.txt` bağımlılıklarını ve `pip check` bütünlüğünü doğrular.
+- `/opt/naturwell-outreach-agent/.env` henüz yoksa şablondan kopyalayıp `AUTH_SECRET_KEY`, `API_KEY_ADMIN`, `API_KEY_OPERATOR`, `API_KEY_REVIEWER`, `API_KEY_VIEWER` anahtarlarını otomatik üretir (`chmod 600`); mevcut `.env` dosyasına dokunmaz.
+- `systemd` servis + saatlik yedek timer birimlerini ve Nginx konfigürasyonunu kurar, ardından yerel `http://127.0.0.1:8000` üzerinden 8 adımlı `deploy_smoke_test.sh` doğrulamasını çalıştırır.
+
+## Güvenlik Duvarı & Fail2Ban (`sudo ./deploy/setup_firewall_and_fail2ban.sh`)
+
+```bash
+sudo ./deploy/setup_firewall_and_fail2ban.sh
+```
+
+- UFW ile gelen tüm trafiği varsayılan olarak kapatır (`default deny incoming`), yalnızca `22/tcp` (OpenSSH), `80/tcp` ve `443/tcp` portlarına izin verir.
+- `deploy/fail2ban-naturwell.conf` (`[naturwell-auth-abuse]`) yapısını `/etc/fail2ban/jail.d/naturwell-outreach.conf` konumuna kurar; Nginx üzerinde 300 sn içinde 10 adet `401`/`403` denemesi yapan IP'leri 3600 sn engeller.
+
+---
+
+## 1. Prerequisites & Directories (Manuel Kurulum Referansı)
 ```bash
 sudo useradd --system --shell /usr/sbin/nologin --no-create-home naturwell || true
 sudo mkdir -p /opt/naturwell-outreach-agent /var/lib/naturwell-outreach /var/backups/naturwell-outreach /var/www/certbot

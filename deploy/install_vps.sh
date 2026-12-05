@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Naturwell Outreach Agent — Idempotent Hostinger VPS Installer
+# Usage: sudo ./deploy/install_vps.sh
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "ERROR: Please run as root (e.g. sudo ./deploy/install_vps.sh)." >&2
+  exit 1
+fi
+
+APP_USER="naturwell"
+APP_GROUP="naturwell"
+APP_DIR="/opt/naturwell-outreach-agent"
+DATA_DIR="/var/lib/naturwell-outreach"
+BACKUP_DIR="/var/backups/naturwell-outreach"
+CERTBOT_DIR="/var/www/certbot"
+SYSTEMD_DIR="/etc/systemd/system"
+NGINX_AVAILABLE="/etc/nginx/sites-available/naturwell-outreach"
+NGINX_ENABLED="/etc/nginx/sites-enabled/naturwell-outreach"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+echo "[1/7] Ensuring system user '${APP_USER}' and runtime directories..."
+if ! id -u "${APP_USER}" >/dev/null 2>&1; then
+  useradd --system --home "${APP_DIR}" --shell /usr/sbin/nologin "${APP_USER}"
+fi
+
+mkdir -p "${APP_DIR}" "${DATA_DIR}" "${BACKUP_DIR}" "${CERTBOT_DIR}"
+
+if [[ "${SOURCE_DIR}" != "${APP_DIR}" ]]; then
+  echo "      Syncing repository files from ${SOURCE_DIR} to ${APP_DIR}..."
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -a --exclude='.venv' --exclude='.env' --exclude='data' --exclude='node_modules' "${SOURCE_DIR}/" "${APP_DIR}/"
+  else
+    cp -a "${SOURCE_DIR}/naturwell" "${SOURCE_DIR}/main.py" "${SOURCE_DIR}/requirements.txt" "${SOURCE_DIR}/deploy" "${APP_DIR}/"
+  fi
+fi
+
+chown -R "${APP_USER}:${APP_GROUP}" "${APP_DIR}" "${DATA_DIR}" "${BACKUP_DIR}"
+chmod 750 "${DATA_DIR}" "${BACKUP_DIR}"
+
+echo "[2/7] Creating/updating Python virtual environment and verifying dependencies..."
+if [[ ! -x "${APP_DIR}/.venv/bin/python" ]]; then
+  python3 -m venv "${APP_DIR}/.venv"
+fi
+"${APP_DIR}/.venv/bin/pip" install --upgrade pip
+"${APP_DIR}/.venv/bin/pip" install -r "${APP_DIR}/requirements.txt"
+"${APP_DIR}/.venv/bin/pip" check
+chown -R "${APP_USER}:${APP_GROUP}" "${APP_DIR}/.venv"
+
+echo "[3/7] Bootstrapping production environment file (${APP_DIR}/.env)..."
+ENV_FILE="${APP_DIR}/.env"
+ENV_TEMPLATE="${APP_DIR}/deploy/.env.production.example"
+if [[ ! -f "${ENV_FILE}" ]]; then
+  if [[ ! -f "${ENV_TEMPLATE}" ]]; then
+    echo "ERROR: Missing template ${ENV_TEMPLATE}" >&2
+    exit 1
+  fi
+  cp "${ENV_TEMPLATE}" "${ENV_FILE}"
+  python3 - "${ENV_FILE}" <<'PYEOF'
+import pathlib
+import secrets
+import sys
+
+env_path = pathlib.Path(sys.argv[1])
+text = env_path.read_text(encoding="utf-8")
+replacements = {
+    "AUTH_SECRET_KEY=REPLACE_WITH_64_CHAR_HEX_SECRET": f"AUTH_SECRET_KEY={secrets.token_hex(32)}",
+    "API_KEY_ADMIN=REPLACE_WITH_ADMIN_API_KEY": f"API_KEY_ADMIN={secrets.token_hex(32)}",
+    "API_KEY_OPERATOR=REPLACE_WITH_OPERATOR_API_KEY": f"API_KEY_OPERATOR={secrets.token_hex(32)}",
+    "API_KEY_REVIEWER=REPLACE_WITH_REVIEWER_API_KEY": f"API_KEY_REVIEWER={secrets.token_hex(32)}",
+    "API_KEY_VIEWER=REPLACE_WITH_VIEWER_API_KEY": f"API_KEY_VIEWER={secrets.token_hex(32)}",
+}
+for old, new in replacements.items():
+    if old not in text:
+        raise RuntimeError(f"Expected placeholder not found in template: {old}")
+    text = text.replace(old, new, 1)
+env_path.write_text(text, encoding="utf-8")
+PYEOF
+  echo "      Generated new ${ENV_FILE} with fresh cryptographic keys (not printed)."
+else
+  echo "      Existing ${ENV_FILE} found; preserving without overwriting."
+fi
+chmod 600 "${ENV_FILE}"
+chown "${APP_USER}:${APP_GROUP}" "${ENV_FILE}"
+
+echo "[4/7] Installing systemd service and hourly SQLite backup timer..."
+cp "${APP_DIR}/deploy/naturwell-outreach.service" "${SYSTEMD_DIR}/naturwell-outreach.service"
+cp "${APP_DIR}/deploy/naturwell-outreach-backup.service" "${SYSTEMD_DIR}/naturwell-outreach-backup.service"
+cp "${APP_DIR}/deploy/naturwell-outreach-backup.timer" "${SYSTEMD_DIR}/naturwell-outreach-backup.timer"
+systemctl daemon-reload
+systemctl enable --now naturwell-outreach.service
+systemctl enable --now naturwell-outreach-backup.timer
+
+echo "[5/7] Configuring Nginx site..."
+cp "${APP_DIR}/deploy/nginx-naturwell-outreach.conf" "${NGINX_AVAILABLE}"
+ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
+if [[ -f /etc/letsencrypt/live/outreach.naturwellhealthcare.online/fullchain.pem ]]; then
+  nginx -t
+  systemctl reload nginx
+else
+  echo "WARN: TLS certificate not yet present at /etc/letsencrypt/live/outreach.naturwellhealthcare.online/fullchain.pem." >&2
+  echo "      Run 'sudo certbot --nginx -d outreach.naturwellhealthcare.online' and then 'sudo nginx -t && sudo systemctl reload nginx'." >&2
+fi
+
+echo "[6/7] Waiting for local backend on http://127.0.0.1:8000/health..."
+READY=0
+for _ in $(seq 1 30); do
+  if curl -sf "http://127.0.0.1:8000/health" >/dev/null 2>&1; then
+    READY=1
+    break
+  fi
+  sleep 0.5
+done
+if [[ "${READY}" -ne 1 ]]; then
+  echo "ERROR: Service did not become healthy on http://127.0.0.1:8000/health." >&2
+  systemctl status naturwell-outreach.service --no-pager || true
+  exit 1
+fi
+
+echo "[7/7] Running 8-gate go-live smoke verification against http://127.0.0.1:8000..."
+chmod +x "${APP_DIR}/deploy/deploy_smoke_test.sh"
+API_KEY_ADMIN="$(python3 -c '
+import sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    s = line.strip()
+    if s.startswith("API_KEY_ADMIN="):
+        print(s.split("=", 1)[1].strip().strip("\"\x27"))
+        break
+' "${ENV_FILE}")"
+API_KEY_VIEWER="$(python3 -c '
+import sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    s = line.strip()
+    if s.startswith("API_KEY_VIEWER="):
+        print(s.split("=", 1)[1].strip().strip("\"\x27"))
+        break
+' "${ENV_FILE}")"
+
+if [[ -z "${API_KEY_ADMIN}" || -z "${API_KEY_VIEWER}" ]]; then
+  echo "ERROR: API_KEY_ADMIN or API_KEY_VIEWER could not be read from ${ENV_FILE}." >&2
+  exit 1
+fi
+
+BASE_URL="http://127.0.0.1:8000" \
+API_KEY_ADMIN="${API_KEY_ADMIN}" \
+API_KEY_VIEWER="${API_KEY_VIEWER}" \
+"${APP_DIR}/deploy/deploy_smoke_test.sh"
+
+echo "SUCCESS: Hostinger VPS installation and smoke tests completed."
