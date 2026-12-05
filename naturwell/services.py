@@ -13,6 +13,7 @@ from .config import Settings
 from .execution_governance import ExecutionEligibilityEngine
 from .models import CampaignRecipient, EmailDraft, Evidence, OutreachReviewQueueItem, ScoreResult
 from .repository import Repository, now
+from .unsubscribe import build_footer, list_unsubscribe_headers
 
 SUPPORTED_LANGUAGES = {"de", "en", "tr"}
 
@@ -781,15 +782,19 @@ class OutboundMailer:
             self.repo.update_execution_intent_status(intent_id, status="failed", error_code="SMTP_PASSWORD_MISSING")
             return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "failed", "SMTP_PASSWORD_MISSING")
 
-        # Live transmission logic (Only reachable when TEST_MODE is False and simulation_only is False and draft is approved)
-        subject = draft.get("selected_subject") or draft.get("subject") or "Naturwell Healthcare Outreach"
-        body = draft.get("body_text") or ""
+        # Reserve the send atomically. Eligibility above is a read; two requests
+        # for the same recipient could both pass it, so only the claim winner
+        # may transmit.
+        if not self.repo.claim_execution_intent_for_send(intent_id):
+            try:
+                self.repo.update_execution_intent_status(intent_id, status="blocked", error_code="SEND_ALREADY_IN_PROGRESS")
+            except ValueError:
+                # This same intent is already being sent by another request; leave it alone.
+                pass
+            return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "blocked", "SEND_ALREADY_IN_PROGRESS")
 
-        message = EmailMessage()
-        message["From"] = self.settings.from_address
-        message["To"] = recipient_email
-        message["Subject"] = subject
-        message.set_content(body)
+        # Live transmission logic (Only reachable when TEST_MODE is False and simulation_only is False and draft is approved)
+        message = self.build_outreach_message(draft, recipient_email)
 
         try:
             with smtplib.SMTP_SSL(
@@ -804,6 +809,21 @@ class OutboundMailer:
         except (OSError, smtplib.SMTPException):
             self.repo.update_execution_intent_status(intent_id, status="failed", error_code="SMTP_SEND_FAILED")
             return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "failed", "SMTP_SEND_FAILED")
+
+    def build_outreach_message(self, draft: dict[str, Any], recipient_email: str) -> EmailMessage:
+        """Compose the live mail: approved text plus opt-out footer and List-Unsubscribe headers."""
+        subject = draft.get("selected_subject") or draft.get("subject") or "Naturwell Healthcare Outreach"
+        body = (draft.get("body_text") or "").rstrip()
+        language = draft.get("language") or "de"
+
+        message = EmailMessage()
+        message["From"] = self.settings.from_address
+        message["To"] = recipient_email
+        message["Subject"] = subject
+        for name, value in list_unsubscribe_headers(self.settings, recipient_email).items():
+            message[name] = value
+        message.set_content(body + build_footer(self.settings, recipient_email, language))
+        return message
 
     def send_draft(self, draft_id: str) -> dict[str, Any]:
         """Retired legacy send path. Never contacts SMTP.

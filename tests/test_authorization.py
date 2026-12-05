@@ -137,9 +137,9 @@ class AuthorizationRBACTests(unittest.TestCase):
             ("GET", "/health"),
             ("GET", "/health/liveness"),
             ("GET", "/health/readiness"),
-            ("GET", "/health/config"),
             ("GET", "/health/providers"),
-            ("GET", "/metrics/summary"),
+            ("GET", "/unsubscribe"),
+            ("POST", "/unsubscribe"),
         }
         allowed_mounts = {"/static"}
 
