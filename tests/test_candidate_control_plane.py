@@ -42,7 +42,10 @@ class CandidateControlPlaneTests(unittest.TestCase):
         api_module.qualification_engine = self.qual_engine
         api_module.settings = self.settings
 
-        self.client = TestClient(api_module.app)
+        self.client = TestClient(
+            api_module.app,
+            headers={"X-Test-Actor": "test-admin", "X-Test-Role": "admin"},
+        )
 
     def tearDown(self) -> None:
         api_module.repo = self.orig_repo

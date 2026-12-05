@@ -164,7 +164,10 @@ class LivePilotTests(unittest.TestCase):
             rate_limit_delay=0.0,
         )
 
-        self.client = TestClient(api_module.app)
+        self.client = TestClient(
+            api_module.app,
+            headers={"X-Test-Actor": "test-admin", "X-Test-Role": "admin"},
+        )
 
     def tearDown(self) -> None:
         api_module.repo = self.orig_repo

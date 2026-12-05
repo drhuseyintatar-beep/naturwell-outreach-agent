@@ -32,18 +32,23 @@ class AuthorizationRBACTests(unittest.TestCase):
                 sector="clinic",
             )
         )
-        res_camp = self.client.post("/outreach/campaigns", json={
-            "name": "Auth Test Campaign",
-            "market": "DE",
-            "language": "de",
-            "lead_ids": [self.lead_id],
-        })
+        setup_headers = {"X-Test-Actor": "test-admin", "X-Test-Role": "admin"}
+        res_camp = self.client.post(
+            "/outreach/campaigns",
+            json={
+                "name": "Auth Test Campaign",
+                "market": "DE",
+                "language": "de",
+                "lead_ids": [self.lead_id],
+            },
+            headers=setup_headers,
+        )
         self.assertEqual(res_camp.status_code, 201)
         self.campaign_id = res_camp.json()["id"]
-        res_rec = self.client.get(f"/outreach/campaigns/{self.campaign_id}/recipients")
+        res_rec = self.client.get(f"/outreach/campaigns/{self.campaign_id}/recipients", headers=setup_headers)
         self.recipient_id = res_rec.json()[0]["id"]
-        self.client.post(f"/outreach/campaigns/{self.campaign_id}/generate-drafts")
-        res_drafts = self.client.get(f"/outreach/campaigns/{self.campaign_id}/drafts")
+        self.client.post(f"/outreach/campaigns/{self.campaign_id}/generate-drafts", headers=setup_headers)
+        res_drafts = self.client.get(f"/outreach/campaigns/{self.campaign_id}/drafts", headers=setup_headers)
         self.draft_id = res_drafts.json()[0]["id"]
 
     def tearDown(self) -> None:
@@ -86,21 +91,28 @@ class AuthorizationRBACTests(unittest.TestCase):
         data = res.json()
         self.assertEqual(data["status"], "approved")
 
-    # 4. Bearer Token Role Extraction
+    # 4. Verified Bearer Token Role Extraction
     def test_04_bearer_token_role_extraction(self) -> None:
-        # Bearer token containing 'operator' fails approval
-        res_op = self.client.post(
-            f"/outreach/drafts/{self.draft_id}/approve",
-            headers={"Authorization": "Bearer token-operator-123"},
-        )
-        self.assertEqual(res_op.status_code, 403)
+        from unittest.mock import patch
 
-        # Bearer token containing 'reviewer' succeeds approval
-        res_rev = self.client.post(
-            f"/outreach/drafts/{self.draft_id}/approve",
-            headers={"Authorization": "Bearer token-reviewer-456"},
-        )
-        self.assertEqual(res_rev.status_code, 200)
+        token_env = {
+            "NATURWELL_OPERATOR_API_KEY": "token-operator-123",
+            "NATURWELL_REVIEWER_API_KEY": "token-reviewer-456",
+        }
+        with patch.dict(os.environ, token_env, clear=False):
+            # Verified operator token fails approval
+            res_op = self.client.post(
+                f"/outreach/drafts/{self.draft_id}/approve",
+                headers={"Authorization": "Bearer token-operator-123"},
+            )
+            self.assertEqual(res_op.status_code, 403)
+
+            # Verified reviewer token succeeds approval
+            res_rev = self.client.post(
+                f"/outreach/drafts/{self.draft_id}/approve",
+                headers={"Authorization": "Bearer token-reviewer-456"},
+            )
+            self.assertEqual(res_rev.status_code, 200)
 
     # 5. Admin Role Accesses Ops Endpoints
     def test_05_admin_access_ops(self) -> None:

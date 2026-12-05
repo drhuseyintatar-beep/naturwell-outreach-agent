@@ -42,7 +42,10 @@ class AIOutreachTests(unittest.TestCase):
         api_module.qualification_engine = self.qual_engine
         api_module.settings = self.settings
 
-        self.client = TestClient(api_module.app)
+        self.client = TestClient(
+            api_module.app,
+            headers={"X-Test-Actor": "test-admin", "X-Test-Role": "admin"},
+        )
 
         # Setup Lead, Campaign, Recipient & Initial Draft
         self.lead_id = self.repo.add_lead(LeadInput(

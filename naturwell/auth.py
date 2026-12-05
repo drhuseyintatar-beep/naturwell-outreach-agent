@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
 from enum import Enum
 from typing import Any, Callable
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, status
+
+from .logging import logger
 
 
 class Role(str, Enum):
     OPERATOR = "operator"
     REVIEWER = "reviewer"
     ADMIN = "admin"
+    VIEWER = "viewer"
 
 
 class Permission(str, Enum):
@@ -50,6 +59,9 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
         Permission.AUDIT_READ,
         Permission.SYSTEM_ADMIN,
     },
+    Role.VIEWER: {
+        Permission.AUDIT_READ,
+    },
 }
 
 
@@ -70,6 +82,8 @@ class AuthorizationService:
             return Role.REVIEWER
         elif cleaned == "operator":
             return Role.OPERATOR
+        elif cleaned == "viewer":
+            return Role.VIEWER
         # Fallback to operator for unknown roles
         return Role.OPERATOR
 
@@ -95,52 +109,198 @@ class AuthorizationService:
         return perm_enum in ROLE_PERMISSIONS.get(normalized_role, set())
 
 
+_VALID_ROLE_VALUES = frozenset(r.value for r in Role)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode((data + padding).encode("ascii"))
+
+
+def create_signed_token(actor: str, role: str | Role, secret: str) -> str:
+    """Create a compact HMAC-SHA256 signed bearer token bound to actor and role."""
+    if not secret:
+        raise ValueError("Signing secret must be non-empty.")
+    role_val = role.value if isinstance(role, Role) else str(role).strip().lower()
+    if role_val not in _VALID_ROLE_VALUES:
+        raise ValueError(f"Invalid role '{role_val}'.")
+    clean_actor = str(actor or role_val).strip() or role_val
+    payload = json.dumps({"actor": clean_actor, "role": role_val}, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = _b64url_encode(payload)
+    sig = hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def verify_signed_token(token: str, secret: str) -> dict[str, str] | None:
+    """Verify an HMAC-SHA256 signed token using constant-time digest comparison."""
+    if not token or not secret or "." not in token:
+        return None
+    parts = token.split(".", 1)
+    if len(parts) != 2:
+        return None
+    payload_b64, sig_b64 = parts
+    if not payload_b64 or not sig_b64:
+        return None
+    expected_sig = _b64url_encode(
+        hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    )
+    if not hmac.compare_digest(sig_b64.encode("utf-8"), expected_sig.encode("utf-8")):
+        return None
+    try:
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    role_val = str(payload.get("role", "")).strip().lower()
+    actor_val = str(payload.get("actor", "")).strip()
+    if role_val not in _VALID_ROLE_VALUES or not actor_val:
+        return None
+    return {"actor": actor_val, "role": role_val}
+
+
+def _load_configured_api_keys() -> list[tuple[str, str, str]]:
+    """Return configured (api_key, actor, role) tuples from environment."""
+    entries: list[tuple[str, str, str]] = []
+    env_mapping = (
+        ("NATURWELL_ADMIN_API_KEY", "admin-api-key", Role.ADMIN.value),
+        ("NATURWELL_OPERATOR_API_KEY", "operator-api-key", Role.OPERATOR.value),
+        ("NATURWELL_REVIEWER_API_KEY", "reviewer-api-key", Role.REVIEWER.value),
+        ("NATURWELL_VIEWER_API_KEY", "viewer-api-key", Role.VIEWER.value),
+    )
+    for env_name, default_actor, role_val in env_mapping:
+        key_val = os.getenv(env_name, "").strip()
+        if key_val:
+            entries.append((key_val, default_actor, role_val))
+
+    raw_json = os.getenv("NATURWELL_API_TOKENS_JSON", "").strip()
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, dict):
+                for tok_key, meta in parsed.items():
+                    if isinstance(meta, str) and meta.strip().lower() in _VALID_ROLE_VALUES:
+                        entries.append((str(tok_key), f"{meta.strip().lower()}-token", meta.strip().lower()))
+                    elif isinstance(meta, dict):
+                        r = str(meta.get("role", "")).strip().lower()
+                        a = str(meta.get("actor", f"{r}-token")).strip()
+                        if tok_key and r in _VALID_ROLE_VALUES and a:
+                            entries.append((str(tok_key), a, r))
+        except (ValueError, TypeError):
+            logger.warning(
+                event="auth_config_invalid",
+                component="auth",
+                action="load_configured_api_keys",
+                details={"reason": "INVALID_NATURWELL_API_TOKENS_JSON"},
+            )
+    return entries
+
+
+def authenticate_token(token: str) -> dict[str, str] | None:
+    """Authenticate a bearer token or API key using constant-time verification."""
+    cleaned = token.strip()
+    if not cleaned:
+        return None
+
+    cleaned_bytes = cleaned.encode("utf-8")
+    matched: dict[str, str] | None = None
+    for configured_key, actor, role_val in _load_configured_api_keys():
+        if hmac.compare_digest(cleaned_bytes, configured_key.encode("utf-8")):
+            matched = {"actor": actor, "role": role_val}
+    if matched is not None:
+        return matched
+
+    signing_secret = os.getenv("NATURWELL_AUTH_SIGNING_SECRET", "").strip()
+    if signing_secret:
+        return verify_signed_token(cleaned, signing_secret)
+    return None
+
+
 def get_actor_identity(
     x_actor_name: str | None = Header(None, alias="X-Actor-Name"),
     x_actor_role: str | None = Header(None, alias="X-Actor-Role"),
     x_user: str | None = Header(None, alias="X-User"),
     x_user_role: str | None = Header(None, alias="X-User-Role"),
     x_actor_identity: str | None = Header(None, alias="X-Actor-Identity"),
+    x_actor_id: str | None = Header(None, alias="X-Actor-Id"),
+    x_test_actor: str | None = Header(None, alias="X-Test-Actor"),
+    x_test_role: str | None = Header(None, alias="X-Test-Role"),
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
     authorization: str | None = Header(None, alias="Authorization"),
 ) -> dict[str, str]:
-    """Extract actor name and role from request headers."""
-    import os
+    """Extract and cryptographically/strictly verify actor identity from request headers."""
+    if authorization is not None:
+        auth_stripped = authorization.strip()
+        if not auth_stripped.lower().startswith("bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="UNAUTHORIZED: Invalid authorization scheme",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        token = auth_stripped[7:].strip()
+        auth_info = authenticate_token(token)
+        if auth_info is None:
+            logger.warning(
+                event="auth_failed",
+                component="auth",
+                action="verify_bearer_token",
+                details={"reason": "INVALID_OR_UNVERIFIED_BEARER_TOKEN"},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="UNAUTHORIZED: Invalid or unverified bearer token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return auth_info
 
-    actor_name = x_actor_name or x_user or x_actor_identity
-    explicit_role = x_actor_role or x_user_role
+    if x_api_key is not None:
+        auth_info = authenticate_token(x_api_key)
+        if auth_info is None:
+            logger.warning(
+                event="auth_failed",
+                component="auth",
+                action="verify_api_key",
+                details={"reason": "INVALID_API_KEY"},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="UNAUTHORIZED: Invalid API key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return auth_info
 
-    if explicit_role:
-        role = explicit_role.strip().lower()
-        if not actor_name:
-            actor_name = role
-    elif authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip().lower()
-        if "admin" in token:
-            role = "admin"
-        elif "reviewer" in token:
-            role = "reviewer"
-        elif "operator" in token:
-            role = "operator"
-        else:
-            role = "operator"
-        if not actor_name:
-            actor_name = role
-    else:
-        # Default when no credentials / role headers supplied
-        default_env = os.getenv("DEFAULT_USER_ROLE")
-        if default_env:
-            role = default_env.strip().lower()
-        else:
-            test_mode = os.getenv("TEST_MODE", "true").lower() in ("true", "1", "yes")
-            role = "admin" if test_mode else "operator"
-        if not actor_name:
-            actor_name = "system" if role == "admin" else "operator"
+    is_test_mode = os.getenv("TEST_MODE", "true").strip().lower() in ("true", "1", "yes", "on")
+    if not is_test_mode:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="UNAUTHORIZED: Authentication credentials required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
-    normalized_role = AuthorizationService.normalize_role(role).value
+    explicit_role = x_actor_role or x_user_role or x_test_role
+    if not explicit_role or not explicit_role.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="UNAUTHORIZED: Missing authentication credentials or explicit test role header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
+    cleaned_role = explicit_role.strip().lower()
+    if cleaned_role not in _VALID_ROLE_VALUES:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="UNAUTHORIZED: Invalid role in test header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    actor_name = x_actor_name or x_user or x_actor_identity or x_actor_id or x_test_actor or cleaned_role
     return {
         "actor": actor_name,
-        "role": normalized_role,
+        "role": cleaned_role,
     }
 
 

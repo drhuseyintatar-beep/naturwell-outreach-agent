@@ -37,7 +37,10 @@ class AIValidationTests(unittest.TestCase):
         api_module.qualification_engine = self.qual_engine
         api_module.settings = self.settings
 
-        self.client = TestClient(api_module.app)
+        self.client = TestClient(
+            api_module.app,
+            headers={"X-Test-Actor": "test-admin", "X-Test-Role": "admin"},
+        )
 
         self.lead = LeadInput(
             company_name="Köln Care GmbH",

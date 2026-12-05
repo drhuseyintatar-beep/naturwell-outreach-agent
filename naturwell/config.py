@@ -205,6 +205,13 @@ class Settings:
     # Pilot Partner Outreach Templates (configurable replacement for hardcoded partner branches)
     pilot_partner_templates: tuple[PilotPartnerTemplate, ...] = DEFAULT_PILOT_PARTNER_TEMPLATES
 
+    # Auth Token & API Key Controls (R2)
+    auth_signing_secret: str = ""
+    admin_api_key: str = ""
+    operator_api_key: str = ""
+    reviewer_api_key: str = ""
+    viewer_api_key: str = ""
+
     @property
     def from_address(self) -> str:
         return f"{self.email_from_name} <{self.hostinger_email}>"
@@ -337,6 +344,13 @@ class Settings:
             "ai_max_output_tokens": self.ai_max_output_tokens,
             "run_live_provider_tests": self.run_live_provider_tests,
             "pilot_partner_template_keywords": [t.match_keyword for t in self.pilot_partner_templates],
+            "auth_tokens_configured": bool(
+                self.auth_signing_secret
+                or self.admin_api_key
+                or self.operator_api_key
+                or self.reviewer_api_key
+                or self.viewer_api_key
+            ),
         }
 
     @classmethod
@@ -405,6 +419,11 @@ class Settings:
             ai_max_output_tokens=int(os.getenv("AI_MAX_OUTPUT_TOKENS", "1000")),
             run_live_provider_tests=_bool("RUN_LIVE_PROVIDER_TESTS", False),
             pilot_partner_templates=_load_pilot_partner_templates(os.getenv("PILOT_PARTNER_TEMPLATES_JSON")),
+            auth_signing_secret=os.getenv("NATURWELL_AUTH_SIGNING_SECRET", ""),
+            admin_api_key=os.getenv("NATURWELL_ADMIN_API_KEY", ""),
+            operator_api_key=os.getenv("NATURWELL_OPERATOR_API_KEY", ""),
+            reviewer_api_key=os.getenv("NATURWELL_REVIEWER_API_KEY", ""),
+            viewer_api_key=os.getenv("NATURWELL_VIEWER_API_KEY", ""),
         )
         settings.validate()
         return settings

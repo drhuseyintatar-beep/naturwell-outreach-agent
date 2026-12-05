@@ -19,7 +19,11 @@ class IdempotencyTests(unittest.TestCase):
         self.db_path = os.path.join(self.test_dir, "test.db")
         self.repo = Repository(self.db_path)
         set_repository(self.repo)
-        self.client = TestClient(app, raise_server_exceptions=False)
+        self.client = TestClient(
+            app,
+            raise_server_exceptions=False,
+            headers={"X-Test-Actor": "test-admin", "X-Test-Role": "admin"},
+        )
 
         # Sample data
         self.lead_id = self.repo.add_lead(
