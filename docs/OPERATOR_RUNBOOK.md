@@ -28,8 +28,9 @@ Her operasyon oturumundan önce sistem sağlığı, güvenlik invariants ve dı�
 # 1. Veritabanı hazırlık ve şema bütünlüğü (beklenen: status="ready", integrity="ok", table_count=22)
 curl -sf "${BASE_URL}/health/readiness" | python3 -m json.tool
 
-# 2. Güvenlik ayarları doğrulaması (beklenen: test_mode=false, require_human_approval=true)
-curl -sf "${BASE_URL}/health/config" | python3 -m json.tool
+# 2. Güvenlik ayarları doğrulaması (AUDIT_READ; beklenen: test_mode=false, require_human_approval=true)
+curl -sf -H "Authorization: Bearer ${API_KEY_VIEWER}" \
+  "${BASE_URL}/health/config" | python3 -m json.tool
 
 # 3. Kayıtlı sağlayıcı listesini gör (SYSTEM_ADMIN)
 curl -sf -H "Authorization: Bearer ${API_KEY_ADMIN}" \

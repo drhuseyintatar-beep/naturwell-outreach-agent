@@ -55,8 +55,8 @@ else
   fail "GET /health/readiness -> expected 200 with integrity=ok & table_count=22, got HTTP ${code}"
 fi
 
-# 3. GET /health/config -> 200 and require_human_approval == true
-code="$(curl -sS -o "$req_tmp" -w "%{http_code}" "${BASE_URL}/health/config")"
+# 3. GET /health/config (viewer key) -> 200 and require_human_approval == true
+code="$(curl -sS -o "$req_tmp" -w "%{http_code}" -H "Authorization: Bearer ${API_KEY_VIEWER}" "${BASE_URL}/health/config")"
 if [[ "$code" == "200" ]] && check_json_py "$(cat "$req_tmp")" "data.get('configuration', {}).get('require_human_approval') is True"; then
   pass "GET /health/config -> 200 and require_human_approval == true"
 else

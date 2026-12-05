@@ -115,22 +115,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(draft_data["subjects"]), 3)
         self.assertIsNotNone(draft_data["score"])
 
-        # Unapproved send attempt
+        # Legacy send endpoint is retired: it never reaches SMTP, approved or not.
         send_res = self.client.post(f"/drafts/{draft_id}/send")
-        self.assertEqual(send_res.status_code, 200)
-        self.assertEqual(send_res.json()["status"], "blocked")
-        self.assertEqual(send_res.json()["error_code"], "APPROVAL_REQUIRED")
+        self.assertEqual(send_res.status_code, 410)
+        self.assertIn("LEGACY_SEND_ENDPOINT_RETIRED", send_res.json()["detail"])
 
         # Approve draft
         approve_res = self.client.post(f"/drafts/{draft_id}/approve", json={"actor": "lead_manager@naturwell.com.tr"})
         self.assertEqual(approve_res.status_code, 200)
         self.assertEqual(approve_res.json()["status"], "approved")
 
-        # Approved send attempt in TEST_MODE
+        # Approved draft: the legacy endpoint stays retired.
         send_res2 = self.client.post(f"/drafts/{draft_id}/send")
-        self.assertEqual(send_res2.status_code, 200)
-        self.assertEqual(send_res2.json()["status"], "blocked")
-        self.assertEqual(send_res2.json()["error_code"], "TEST_MODE_EXTERNAL_SEND_BLOCKED")
+        self.assertEqual(send_res2.status_code, 410)
 
     def test_03_suppression_api(self) -> None:
         sup_res = self.client.post("/suppressions", json={"email": "do-not-contact@domain.com", "reason": "gdpr_opt_out"})

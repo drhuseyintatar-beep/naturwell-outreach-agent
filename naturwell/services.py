@@ -581,8 +581,13 @@ def generate_qualified_partner_outreach_drafts(
         if draft_row:
             draft_id = draft_row["id"]
             repo._write(
-                "UPDATE email_drafts SET subject=?, subject_variants=?, body_text=?, language=?, status=?, updated_at=? WHERE id=?",
-                (selected_subject, json.dumps(subjects), body_text, language, "generated" if val_result.is_valid else "draft", now(), draft_id),
+                "UPDATE email_drafts SET subject=?, subject_variants=?, body_text=?, language=?, status=?, "
+                "validation_status=?, validation_issues=?, updated_at=? WHERE id=?",
+                (
+                    selected_subject, json.dumps(subjects), body_text, language,
+                    "generated" if val_result.is_valid else "draft",
+                    validation_status, json.dumps(validation_issues), now(), draft_id,
+                ),
             )
         else:
             draft_id = str(uuid4())
@@ -599,6 +604,8 @@ def generate_qualified_partner_outreach_drafts(
                 status="generated" if val_result.is_valid else "draft",
                 created_at=now(),
                 updated_at=now(),
+                validation_status=validation_status,
+                validation_issues=list(validation_issues),
             ))
             results["drafts_created"] += 1
 
@@ -678,9 +685,48 @@ def generate_campaign_drafts(repo: Repository, campaign_id: str) -> tuple[int, i
             version=1,
         )
         repo.create_email_draft(draft)
+        revalidate_email_draft(repo, draft_id)
         generated_count += 1
 
     return generated_count, processed_count
+
+
+def lead_evidence_list(lead: Any) -> list[Evidence]:
+    """Return a lead's verified HTML evidence as Evidence objects."""
+    raw_evidence = _get_field(lead, "evidence", [])
+    if isinstance(raw_evidence, str):
+        try:
+            evidence_dicts = json.loads(raw_evidence)
+        except (ValueError, TypeError):
+            evidence_dicts = []
+    elif isinstance(raw_evidence, list):
+        evidence_dicts = [e.__dict__ if hasattr(e, "__dict__") else e for e in raw_evidence]
+    else:
+        evidence_dicts = []
+    return [Evidence(**item) if isinstance(item, dict) else item for item in evidence_dicts]
+
+
+def revalidate_email_draft(repo: Repository, draft_id: str) -> Any:
+    """Run the deterministic hallucination guard on a draft's current text and store the result.
+
+    Called whenever draft text is created or edited, so a validation result
+    always describes the text that would actually be sent.
+    """
+    draft = repo.get_email_draft(draft_id)
+    lead = repo.get_lead(draft["lead_id"])
+    try:
+        campaign = repo.get_outreach_campaign(draft["campaign_id"])
+    except KeyError:
+        campaign = None
+    result = validate_generated_draft(
+        subject=draft["selected_subject"] or draft["subject"],
+        body_text=draft["body_text"] or "",
+        verified_evidence=lead_evidence_list(lead),
+        lead=lead,
+        campaign=campaign,
+    )
+    repo.update_email_draft_validation(draft_id, result.validation_status, result.issues)
+    return result
 
 
 class OutboundMailer:
@@ -760,57 +806,23 @@ class OutboundMailer:
             return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "failed", "SMTP_SEND_FAILED")
 
     def send_draft(self, draft_id: str) -> dict[str, Any]:
-        """Send a human-approved legacy draft. Blocked if unapproved, suppressed, or in TEST_MODE."""
+        """Retired legacy send path. Never contacts SMTP.
+
+        It skipped the kill switches, validation, approval expiry and
+        idempotency checks. Live sends go through ``execute_intent``.
+        """
         draft = self.repo.get_draft(draft_id)
         lead = self.repo.get_lead(draft["lead_id"])
         recipient = (lead["contact_email"] or "").strip()
         mode = "test" if self.settings.test_mode else "live"
-
-        if self.settings.require_human_approval and draft["status"] != "approved":
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "APPROVAL_REQUIRED")
-
-        if self.repo.is_suppressed(recipient):
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "SUPPRESSED")
-
-        if not recipient:
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "RECIPIENT_MISSING")
-
-        if self.settings.test_mode:
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "TEST_MODE_EXTERNAL_SEND_BLOCKED")
-
-        if not self.settings.hostinger_email_password:
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "SMTP_PASSWORD_MISSING")
-
-        # Live transmission logic (Only reachable when TEST_MODE is explicitly False and draft is approved)
-        subject = draft["selected_subject"]
-        if not subject:
-            try:
-                subject = json.loads(draft["subjects"])[0]
-            except Exception:
-                subject = "Naturwell Healthcare Outreach"
-
-        message = EmailMessage()
-        message["From"] = self.settings.from_address
-        message["To"] = recipient
-        message["Subject"] = subject
-        message.set_content(draft["body"])
-
-        try:
-            with smtplib.SMTP_SSL(
-                self.settings.smtp_host,
-                self.settings.smtp_port,
-                context=ssl.create_default_context(),
-            ) as smtp:
-                smtp.login(self.settings.hostinger_email, self.settings.hostinger_email_password)
-                smtp.send_message(message)
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "sent")
-        except (OSError, smtplib.SMTPException):
-            return self.repo.log_send(draft_id, lead["id"], recipient, mode, "failed", "SMTP_SEND_FAILED")
+        return self.repo.log_send(draft_id, lead["id"], recipient, mode, "blocked", "LEGACY_SEND_RETIRED")
 
     def verify_smtp(self) -> dict[str, Any]:
-        """Authentication-only diagnostic test: does not compose or send an email."""
-        if not self.settings.test_mode:
-            return {"status": "blocked", "error_code": "SMTP_TEST_REQUIRES_TEST_MODE"}
+        """Authentication-only diagnostic test: does not compose or send an email.
+
+        Allowed in production: it is how operators confirm SMTP credentials
+        before opening the send gates, and it never transmits a message.
+        """
         if not self.settings.hostinger_email_password:
             return {"status": "blocked", "error_code": "SMTP_PASSWORD_MISSING"}
         return self.diagnose_smtp(authenticate=True)
@@ -903,9 +915,8 @@ class OutboundMailer:
         recipient = self.settings.test_recipient.strip().lower()
         sender_domain = self.settings.hostinger_email.rsplit("@", 1)[-1].lower()
 
-        if not self.settings.test_mode:
-            return {"status": "blocked", "error_code": "INTERNAL_TEST_REQUIRES_TEST_MODE"}
-
+        # Allowed in production: the recipient must be a mailbox on the sender's
+        # own domain (checked below), so no prospect can ever receive this mail.
         if not recipient or not recipient.endswith("@" + sender_domain) or "@" not in recipient:
             return {"status": "blocked", "error_code": "VALID_INTERNAL_TEST_RECIPIENT_REQUIRED"}
 

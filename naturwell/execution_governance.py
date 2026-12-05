@@ -7,6 +7,21 @@ from .repository import Repository
 from .config import Settings
 
 
+# Draft statuses that carry a valid human approval. "simulated" is an approved
+# draft that has also passed a dry run; simulation never clears approval fields.
+APPROVED_DRAFT_STATUSES = ("approved", "simulated")
+
+
+def _counted_statuses(simulation_only: bool) -> str:
+    """SQL literal list of intent statuses that count as a prior send.
+
+    Dry runs count both simulated and executed intents (unchanged behaviour).
+    Live sends count only executed intents, so a rehearsal never blocks the
+    real send it rehearsed. Values are constants, never user input.
+    """
+    return "'simulated', 'executed'" if simulation_only else "'executed'"
+
+
 class EligibilityResult(NamedTuple):
     eligible: bool
     reasons: list[str]
@@ -129,9 +144,17 @@ class ExecutionEligibilityEngine:
             if camp_kill_switch:
                 blocking_reasons.append("CAMPAIGN_SEND_KILL_SWITCH_ACTIVE")
 
-        # 4. Draft approved check (live only)
-        if not simulation_only and draft["status"] != "approved":
+        # 4. Draft approved check (live only).
+        # A "simulated" draft is an approved draft whose dry run succeeded; the
+        # approval fields are untouched by simulation, so it stays sendable.
+        if not simulation_only and draft["status"] not in APPROVED_DRAFT_STATUSES:
             blocking_reasons.append("DRAFT_NOT_APPROVED")
+        if (
+            not simulation_only
+            and draft.get("approved_version") is not None
+            and draft.get("approved_version") != draft.get("version")
+        ):
+            blocking_reasons.append("APPROVAL_VERSION_MISMATCH")
 
         # 5. Draft validation status check
         if draft["validation_status"] != "passed":
@@ -163,11 +186,14 @@ class ExecutionEligibilityEngine:
         if self.repo.is_suppressed(rec_email) or (lead_email and self.repo.is_suppressed(lead_email)):
             blocking_reasons.append("SUPPRESSION_ACTIVE")
 
-        # 9. No prior successful or duplicate execution check
+        # 9. No prior successful or duplicate execution check.
+        # A live send is blocked only by a prior *live* send; a dry run must not
+        # permanently lock the recipient out of the real send it was rehearsing.
+        prior_statuses = _counted_statuses(simulation_only)
         cursor = self.repo._connection.cursor()
         try:
             cursor.execute(
-                "SELECT id FROM execution_intents WHERE recipient_id = ? AND status IN ('simulated', 'executed')",
+                f"SELECT id FROM execution_intents WHERE recipient_id = ? AND status IN ({prior_statuses})",
                 (recipient_id,)
             )
             if cursor.fetchone():
@@ -180,7 +206,7 @@ class ExecutionEligibilityEngine:
             blocking_reasons.append("TEST_MODE_BLOCK")
 
         # 11. REQUIRE_HUMAN_APPROVAL check (live only)
-        if not simulation_only and self.settings.require_human_approval and draft["status"] != "approved":
+        if not simulation_only and self.settings.require_human_approval and draft["status"] not in APPROVED_DRAFT_STATUSES:
             blocking_reasons.append("APPROVAL_REQUIRED")
 
         # 12. External provider mode check (live only):
@@ -192,7 +218,9 @@ class ExecutionEligibilityEngine:
                 blocking_reasons.append("EXTERNAL_PROVIDER_MODE_ACTIVE")
 
         # 13. Rate limit check
-        is_limited, limit_reason = self.check_rate_limits(campaign_id, recipient_id, rec_email)
+        is_limited, limit_reason = self.check_rate_limits(
+            campaign_id, recipient_id, rec_email, simulation_only=simulation_only
+        )
         if is_limited and limit_reason:
             blocking_reasons.append(limit_reason)
 
@@ -209,13 +237,16 @@ class ExecutionEligibilityEngine:
             policy_version=self.policy_version
         )
 
-    def check_rate_limits(self, campaign_id: str, recipient_id: str, email: str) -> Tuple[bool, Optional[str]]:
+    def check_rate_limits(
+        self, campaign_id: str, recipient_id: str, email: str, simulation_only: bool = True
+    ) -> Tuple[bool, Optional[str]]:
+        counted = _counted_statuses(simulation_only)
         cursor = self.repo._connection.cursor()
         try:
             # 1. Recipient cooldown: 24 hours
             cooldown_ts = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
             cursor.execute(
-                "SELECT id FROM execution_intents WHERE recipient_id = ? AND status IN ('simulated', 'executed') AND created_at >= ?",
+                f"SELECT id FROM execution_intents WHERE recipient_id = ? AND status IN ({counted}) AND created_at >= ?",
                 (recipient_id, cooldown_ts)
             )
             if cursor.fetchone():
@@ -224,7 +255,7 @@ class ExecutionEligibilityEngine:
             # 2. Global rate limit: Max 100 within last 60 seconds
             one_min_ago = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
             cursor.execute(
-                "SELECT COUNT(*) as cnt FROM execution_intents WHERE status IN ('simulated', 'executed') AND created_at >= ?",
+                f"SELECT COUNT(*) as cnt FROM execution_intents WHERE status IN ({counted}) AND created_at >= ?",
                 (one_min_ago,)
             )
             global_count = cursor.fetchone()["cnt"]
@@ -233,7 +264,7 @@ class ExecutionEligibilityEngine:
 
             # 3. Campaign rate limit: Max 10 per campaign within last 60 seconds
             cursor.execute(
-                "SELECT COUNT(*) as cnt FROM execution_intents WHERE campaign_id = ? AND status IN ('simulated', 'executed') AND created_at >= ?",
+                f"SELECT COUNT(*) as cnt FROM execution_intents WHERE campaign_id = ? AND status IN ({counted}) AND created_at >= ?",
                 (campaign_id, one_min_ago)
             )
             campaign_count = cursor.fetchone()["cnt"]

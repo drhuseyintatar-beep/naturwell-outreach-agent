@@ -180,10 +180,10 @@ class OutreachSafetyTests(unittest.TestCase):
         self.client.post(f"/outreach/campaigns/{self.campaign_id}/generate-drafts")
         draft = self.repo.list_email_drafts(self.campaign_id)[0]
 
-        r1 = self.client.post(f"/outreach/drafts/{draft['id']}/approve", json={"actor": "op1"})
+        r1 = self.client.post(f"/outreach/drafts/{draft['id']}/approve", json={"actor": "op1"}, headers={"X-Test-Actor": "op1", "X-Test-Role": "admin"})
         self.assertEqual(r1.status_code, 200)
 
-        r2 = self.client.post(f"/outreach/drafts/{draft['id']}/approve", json={"actor": "op2"})
+        r2 = self.client.post(f"/outreach/drafts/{draft['id']}/approve", json={"actor": "op2"}, headers={"X-Test-Actor": "op2", "X-Test-Role": "admin"})
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.json()["approved_by"], "op1")  # preserved initial approver
 

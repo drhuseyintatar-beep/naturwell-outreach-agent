@@ -217,6 +217,7 @@ class CandidateControlPlaneTests(unittest.TestCase):
         self.client.post(
             f"/discovery/candidates/{cid}/reject",
             json={"reason": "NOT_RELEVANT", "actor": "auditor@naturwell.com.tr"},
+            headers={"X-Test-Actor": "auditor@naturwell.com.tr", "X-Test-Role": "admin"},
         )
         audit_logs = self.repo.list_audit_logs()
         rej_events = [a for a in audit_logs if a["action"] == "candidate_rejected" and a["entity_id"] == cid]

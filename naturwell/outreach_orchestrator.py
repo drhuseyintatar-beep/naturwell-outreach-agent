@@ -577,6 +577,14 @@ class OutreachOrchestrator:
                     has_partial_errors = True
                     val_status = "error"
                     val_issues = [str(exc)]
+                # Record the guard's verdict on the draft itself; live execution
+                # reads it from there, not from the review queue.
+                self.repo.update_email_draft_validation(draft_id, val_status, list(val_issues))
+            else:
+                # No generation ran: the queue must mirror the draft's real status
+                # instead of assuming it passed.
+                current = self.repo.get_email_draft(draft_id)
+                val_status = current["validation_status"] or "pending"
 
             # Insert / Update Human Review Queue Item
             review_item = OutreachReviewQueueItem(

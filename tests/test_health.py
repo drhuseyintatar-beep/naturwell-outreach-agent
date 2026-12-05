@@ -49,7 +49,9 @@ class HealthEndpointTests(unittest.TestCase):
         self.assertEqual(data["reason"], "READY")
 
     def test_04_config_no_secrets(self) -> None:
-        res = self.client.get("/health/config")
+        unauth = self.client.get("/health/config")
+        self.assertEqual(unauth.status_code, 401)
+        res = self.client.get("/health/config", headers={"X-Test-Actor": "viewer", "X-Test-Role": "viewer"})
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertIn("configuration", data)
