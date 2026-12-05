@@ -44,7 +44,7 @@ sudo apt-get update && sudo apt-get install -y nginx certbot sqlite3
 sudo cp deploy/nginx-naturwell-outreach-bootstrap.conf /etc/nginx/sites-available/naturwell-outreach
 sudo ln -sf /etc/nginx/sites-available/naturwell-outreach /etc/nginx/sites-enabled/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.online
+sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.com
 sudo cp deploy/nginx-naturwell-outreach.conf /etc/nginx/sites-available/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -70,7 +70,7 @@ ls -lh /var/backups/naturwell-outreach/
 
 ## 5. Production Go-Live Smoke Test
 ```bash
-BASE_URL="https://outreach.naturwellhealthcare.online" \
+BASE_URL="https://outreach.naturwellhealthcare.com" \
 API_KEY_ADMIN="<ADMIN_API_KEY>" \
 API_KEY_VIEWER="<VIEWER_API_KEY>" \
 ./deploy/deploy_smoke_test.sh
