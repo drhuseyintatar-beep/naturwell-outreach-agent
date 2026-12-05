@@ -1,6 +1,10 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from uuid import uuid4
+
+import pytest
 
 from naturwell.ai_validation import validate_generated_draft
 from naturwell.models import (
@@ -20,8 +24,18 @@ from naturwell.services import (
 
 
 class TestContactVerificationAndDraftQuality(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def _inject_tmp_path(self, tmp_path: Path) -> None:
+        self._tmp_path = tmp_path
+
     def setUp(self) -> None:
-        self.db_path = f"data/test_contact_quality_{uuid4().hex[:8]}.db"
+        base_dir = getattr(self, "_tmp_path", None)
+        if base_dir is None:
+            self._temp_dir = tempfile.TemporaryDirectory(prefix="naturwell_contact_", ignore_cleanup_errors=True)
+            base_dir = Path(self._temp_dir.name)
+        else:
+            self._temp_dir = None
+        self.db_path = str(Path(base_dir) / f"test_contact_quality_{uuid4().hex[:8]}.db")
         self.repo = Repository(self.db_path)
         self.campaign_id = "test-phase-6-6"
         self.repo.create_outreach_campaign(
@@ -34,6 +48,8 @@ class TestContactVerificationAndDraftQuality(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.repo.close()
+        if getattr(self, "_temp_dir", None) is not None:
+            self._temp_dir.cleanup()
 
     # 1. Unverified contact name is safely removed / set to team salutation
     def test_01_unverified_contact_name_is_removed(self) -> None:
