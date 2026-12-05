@@ -181,7 +181,12 @@ class PinnedResolutionBackend(httpcore.SyncBackend):
     def __init__(self, resolver: Callable[[str], list[str]] | None = None) -> None:
         self._resolver = resolver or _default_resolver
 
-    def resolve_and_validate(self, host: str) -> str:
+    def resolve_and_validate(self, host: str) -> list[str]:
+        """Resolve ``host`` once and return every address, IPv4 first.
+
+        Raises if any resolved address is not public, so a mixed answer can
+        never be used to reach the internal network.
+        """
         host = host.strip("[]")
         try:
             ipaddress.ip_address(host)
@@ -196,7 +201,9 @@ class PinnedResolutionBackend(httpcore.SyncBackend):
         for ip_str in candidates:
             if not is_ip_allowed(ip_str):
                 raise httpcore.ConnectError(f"SSRF_BLOCKED_AT_CONNECT: {host} -> {ip_str}")
-        return candidates[0]
+        # Many networks resolve IPv6 but cannot route it; try IPv4 first,
+        # as the OS resolver-based client did before connections were pinned.
+        return sorted(dict.fromkeys(candidates), key=lambda ip: ":" in ip)
 
     def connect_tcp(
         self,
@@ -206,14 +213,20 @@ class PinnedResolutionBackend(httpcore.SyncBackend):
         local_address: str | None = None,
         socket_options: Any = None,
     ) -> httpcore.NetworkStream:
-        pinned_ip = self.resolve_and_validate(host)
-        return super().connect_tcp(
-            pinned_ip,
-            port,
-            timeout=timeout,
-            local_address=local_address,
-            socket_options=socket_options,
-        )
+        last_error: Exception | None = None
+        for pinned_ip in self.resolve_and_validate(host):
+            try:
+                return super().connect_tcp(
+                    pinned_ip,
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last_error = exc
+        assert last_error is not None
+        raise last_error
 
 
 def build_pinned_transport(resolver: Callable[[str], list[str]] | None = None) -> httpx.HTTPTransport:
@@ -651,7 +664,7 @@ class SafeHttpFetcher:
             try:
                 raw_bytes, status_code, ctype, resp_headers = self._perform_single_request(current_url, headers)
             except httpx.HTTPError as exc:
-                return None, 500, f"FETCH_ERROR: {exc}"
+                return None, 500, f"FETCH_ERROR: {type(exc).__name__}: {exc}"
 
             if status_code in self.REDIRECT_STATUS_CODES:
                 normalized_headers = {str(k).lower(): str(v) for k, v in resp_headers.items()}
