@@ -1,0 +1,18 @@
+[Unit]
+Description=Naturwell Outreach Agent Hourly SQLite Hot Backup
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=naturwell
+Group=naturwell
+EnvironmentFile=/opt/naturwell-outreach-agent/.env
+ExecStart=/bin/bash -euo pipefail -c 'test -n "${DATABASE_PATH:-}" && test -f "$DATABASE_PATH" || { echo "Missing DATABASE_PATH" >&2; exit 1; }; mkdir -p /var/backups/naturwell-outreach; TS="$(date -u +%%Y%%m%%dT%%H%%M%%SZ)"; BACKUP_FILE="/var/backups/naturwell-outreach/naturwell_outreach_${TS}.db"; sqlite3 "$DATABASE_PATH" ".timeout 10000" ".backup $BACKUP_FILE"; INTEGRITY="$(sqlite3 "$BACKUP_FILE" "PRAGMA integrity_check;")"; if [ "$INTEGRITY" != "ok" ]; then rm -f "$BACKUP_FILE"; echo "Integrity check failed: $INTEGRITY" >&2; exit 1; fi; gzip -f "$BACKUP_FILE"; find /var/backups/naturwell-outreach -maxdepth 1 -type f -name "naturwell_outreach_*.db.gz" -mtime +7 -delete'
+
+# Systemd Sandboxing
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/var/lib/naturwell-outreach
+ReadWritePaths=/var/backups/naturwell-outreach

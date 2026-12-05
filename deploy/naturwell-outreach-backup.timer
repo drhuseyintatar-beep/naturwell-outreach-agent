@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly SQLite Hot Backup Timer for Naturwell Outreach Agent
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+Unit=naturwell-outreach-backup.service
+
+[Install]
+WantedBy=timers.target
