@@ -39,8 +39,8 @@ REPLY = (
 
 
 class FakeIMAP:
-    def __init__(self, messages: dict[bytes, bytes], fail_login: bool = False) -> None:
-        self.messages, self.fail_login = messages, fail_login
+    def __init__(self, messages: dict[bytes, bytes], fail_login: bool = False, fail_fetch: set[bytes] = frozenset()) -> None:
+        self.messages, self.fail_login, self.fail_fetch = messages, fail_login, fail_fetch
         self.seen: list[bytes] = []
         self.fetch_specs: list[str] = []
         self.logged_out = False
@@ -64,6 +64,8 @@ class FakeIMAP:
 
     def fetch(self, msg_id, spec):
         self.fetch_specs.append(spec)
+        if msg_id in self.fail_fetch:
+            return "NO", [b"fetch failed"]
         return "OK", [(msg_id + b" (BODY[] {1})", self.messages[msg_id]), b")"]
 
     def store(self, msg_id, op, flag):
@@ -106,6 +108,20 @@ class ProcessTests(_LiveSendFixture):
         self.assertEqual(imap.seen, [b"1", b"2", b"3"])
         self.assertEqual((imap.user, imap.host, imap.port), ("bounces@naturwell.com.tr", "imap.hostinger.com", 993))
         self.assertTrue(imap.logged_out)
+
+    def test_failed_fetch_leaves_message_unread_for_retry(self) -> None:
+        imap = FakeIMAP({b"1": dsn(SENT_TO), b"2": REPLY}, fail_fetch={b"1"})
+        result = process_bounce_mailbox(self.settings, self.repo, imap_factory=imap)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["error_code"], "IMAP_FETCH_FAILED")
+        self.assertEqual(result["fetch_failures"], 1)
+        self.assertEqual(imap.seen, [b"2"])
+        self.assertFalse(self.repo.is_suppressed(SENT_TO))
+        # The next run fetches it successfully and handles it.
+        imap.fail_fetch = set()
+        imap.seen = []
+        self.assertEqual(process_bounce_mailbox(self.settings, self.repo, imap_factory=imap)["status"], "completed")
+        self.assertTrue(self.repo.is_suppressed(SENT_TO))
 
     def test_simulated_send_does_not_qualify_for_suppression(self) -> None:
         self.repo.log_send(self.draft_id, None, "sim@other.de", "test", "simulated")

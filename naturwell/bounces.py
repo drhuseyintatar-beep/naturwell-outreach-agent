@@ -97,6 +97,7 @@ def process_bounce_mailbox(
         "hard_bounces": 0,
         "suppressed": [],
         "ignored_unknown_recipients": 0,
+        "fetch_failures": 0,
         "error_code": None,
     }
     if not bounce_processing_configured(settings):
@@ -126,8 +127,12 @@ def process_bounce_mailbox(
             # BODY.PEEK keeps the message unread until it has been handled.
             typ, fetched = imap.fetch(msg_id, "(BODY.PEEK[])")
             raw = next((item[1] for item in fetched or [] if isinstance(item, tuple)), None) if typ == "OK" else None
+            if not isinstance(raw, (bytes, bytearray)):
+                # Leave it unread so the next run retries it; never mark an unread bounce as handled.
+                summary["fetch_failures"] += 1
+                continue
             summary["messages_checked"] += 1
-            for address in parse_hard_bounces(raw or b""):
+            for address in parse_hard_bounces(raw):
                 summary["hard_bounces"] += 1
                 if not _was_sent_live(repo, address):
                     summary["ignored_unknown_recipients"] += 1
@@ -136,7 +141,10 @@ def process_bounce_mailbox(
                     repo.add_suppression(address, reason=BOUNCE_SUPPRESSION_REASON, actor="bounce-processor")
                     summary["suppressed"].append(address)
             imap.store(msg_id, "+FLAGS", "\\Seen")
-        summary["status"] = "completed"
+        if summary["fetch_failures"]:
+            summary.update(status="partial", error_code="IMAP_FETCH_FAILED")
+        else:
+            summary["status"] = "completed"
     except (OSError, imaplib.IMAP4.error):
         summary.update(status="failed", error_code="IMAP_PROCESSING_FAILED")
     finally:
@@ -167,7 +175,7 @@ def main() -> int:
     print(
         f"status={result['status']} checked={result['messages_checked']} "
         f"hard_bounces={result['hard_bounces']} suppressed={len(result['suppressed'])} "
-        f"error={result['error_code']}"
+        f"fetch_failures={result['fetch_failures']} error={result['error_code']}"
     )
     return 0 if result["status"] == "completed" else 1
 
