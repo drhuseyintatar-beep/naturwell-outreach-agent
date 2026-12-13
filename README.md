@@ -28,14 +28,10 @@ naturwell/
   services.py     Language detection, deterministic scoring, drafting, approval-safe SMTP
   schemas.py      Pydantic API request and response models
   api.py          FastAPI REST API routes
-tests/
-  test_safety.py                Phase 1 safety invariants, mailer blocks, audit logs
-  test_scraper.py               Phase 2B.2 offline scraper, SSRF, robots, and impressum unit tests
-  test_discovery.py             Phase 2A discovery candidates and qualification tests
-  test_live_discovery.py        Phase 2B.3 LiveWebDiscoveryAdapter integration tests
-  test_discovery_runs.py        Phase 2C Discovery Runs & Control Plane operations tests
-  test_candidate_control_plane.py Phase 3A Discovery Control Plane & Operator Workflow tests
-  test_api.py                   Full REST API endpoint lifecycle tests
+  static/         Control Center UI (index.html, app.js, styles.css)
+tests/            Python unit and API tests (tests/integration needs real provider keys)
+src/control-center/  Typed TypeScript API client, checked by test/*.test.ts
+deploy/           VPS installer, systemd, nginx, backup and firewall configs
 main.py                         ASGI entrypoint
 ```
 
@@ -165,30 +161,26 @@ The candidate control plane allows operators to inspect, filter, evaluate, rejec
 
 ## Quick Start
 
-```powershell
-# Copy environment template
-Copy-Item .env.example .env
+Linux / macOS (the production VPS is Ubuntu; see [deploy/README.md](deploy/README.md)):
 
-# Install dependencies
-py -m pip install -r requirements.txt
-npm install
+```bash
+cp .env.example .env            # TEST_MODE=true: nothing is sent
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+npm ci
 
-# Run full test suite (300 Python tests, 41 Vitest tests)
-py -m unittest discover -s tests -v
-npm test
+python -m pytest -q --ignore=tests/integration   # Python suite (integration tests need real API keys)
+npm run check && npm test                        # Control Center UI checks
 
-# Check TypeScript and verify syntax compilation
-npm run check
-npm run build
-py -m compileall naturwell tests
-
-# Start development API server & Control Center UI
-py -m uvicorn main:app --reload
+uvicorn main:app --reload
 ```
 
+Windows PowerShell: `Copy-Item .env.example .env`, `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, then the same commands.
+
 - **Interactive Control Center**: `http://127.0.0.1:8000/control-center` or `http://127.0.0.1:8000/`
-- **Swagger / OpenAPI Documentation**: `http://127.0.0.1:8000/docs`
+- **Swagger / OpenAPI Documentation**: `http://127.0.0.1:8000/docs` (only while `TEST_MODE=true`)
 - **Health Check**: `http://127.0.0.1:8000/health`
 
+CI (`.github/workflows/ci.yml`) runs the Python suite on 3.12 and 3.13 and the UI checks on every pull request.
 
-
+The TypeScript in `src/control-center/` is a typed client for the API, and `test/` checks it together with `naturwell/static/app.js`. The application itself is the Python package; there is no Node runtime in production.
