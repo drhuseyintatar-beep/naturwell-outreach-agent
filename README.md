@@ -25,7 +25,8 @@ naturwell/
   models.py       Domain dataclasses (LeadInput, Draft, DiscoveryCandidate, DiscoveryRun, Evidence)
   scraper.py      SafeHttpFetcher (SSRF-protected), RobotsGuard, ImpressumParser, EvidenceScraper
   discovery.py    DiscoveryAdapter, MockPublicDirectoryAdapter, LiveWebDiscoveryAdapter, QualificationEngine
-  repository.py   Thread-safe SQLite persistence (WAL mode, parameterized queries)
+  repository.py   Repository: SQLite connection, schema migrations, audit (WAL mode, parameterized queries)
+  persistence/    Repository mixins by domain: leads, discovery, discovery_runs, outreach, execution, operations, send_log
   services.py     Language detection, deterministic scoring, drafting, approval-safe SMTP
   schemas.py      Pydantic API request and response models
   api.py          FastAPI REST API routes
