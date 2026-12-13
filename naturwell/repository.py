@@ -4111,7 +4111,17 @@ class Repository:
             cursor.close()
 
     def claim_execution_intent_for_send(self, intent_id: str) -> bool:
+        """Atomically reserve the right to transmit a live intent (no daily cap)."""
+        return self.reserve_live_send(intent_id) is None
+
+    def reserve_live_send(self, intent_id: str, daily_cap: int | None = None) -> str | None:
         """Atomically reserve the right to transmit a live intent.
+
+        Returns None when the caller won the claim and may contact SMTP, else
+        the blocking code: ``SEND_ALREADY_IN_PROGRESS`` or, when ``daily_cap``
+        is given and that many live intents were created in the last 24 hours,
+        ``DAILY_SEND_CAP_REACHED``. The cap is checked under the same write lock
+        as the claim, so concurrent sends cannot overshoot it.
 
         Moves the intent to ``sending`` only if it is still ``created`` or
         ``eligible`` and no other intent for the same recipient is ``sending``
@@ -4127,7 +4137,7 @@ class Repository:
             row = cursor.fetchone()
             if not row or row["status"] not in ("created", "eligible"):
                 conn.rollback()
-                return False
+                return "SEND_ALREADY_IN_PROGRESS"
             cursor.execute(
                 """
                 SELECT 1 FROM execution_intents
@@ -4138,14 +4148,26 @@ class Repository:
             )
             if cursor.fetchone():
                 conn.rollback()
-                return False
+                return "SEND_ALREADY_IN_PROGRESS"
+            if daily_cap is not None:
+                since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM execution_intents
+                    WHERE id != ? AND status IN ('sending', 'executed') AND created_at >= ?
+                    """,
+                    (intent_id, since),
+                )
+                if cursor.fetchone()["cnt"] >= daily_cap:
+                    conn.rollback()
+                    return "DAILY_SEND_CAP_REACHED"
             cursor.execute(
                 "UPDATE execution_intents SET status = 'sending' WHERE id = ? AND status IN ('created', 'eligible')",
                 (intent_id,),
             )
             claimed = cursor.rowcount == 1
             conn.commit()
-            return claimed
+            return None if claimed else "SEND_ALREADY_IN_PROGRESS"
         except Exception:
             conn.rollback()
             raise

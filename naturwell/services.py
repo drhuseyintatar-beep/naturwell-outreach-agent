@@ -785,13 +785,16 @@ class OutboundMailer:
         # Reserve the send atomically. Eligibility above is a read; two requests
         # for the same recipient could both pass it, so only the claim winner
         # may transmit.
-        if not self.repo.claim_execution_intent_for_send(intent_id):
+        # The daily cap is re-checked under the same lock, so concurrent sends
+        # for different recipients cannot together exceed it.
+        claim_block = self.repo.reserve_live_send(intent_id, daily_cap=self.settings.max_live_sends_per_day)
+        if claim_block is not None:
             try:
-                self.repo.update_execution_intent_status(intent_id, status="blocked", error_code="SEND_ALREADY_IN_PROGRESS")
+                self.repo.update_execution_intent_status(intent_id, status="blocked", error_code=claim_block)
             except ValueError:
                 # This same intent is already being sent by another request; leave it alone.
                 pass
-            return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "blocked", "SEND_ALREADY_IN_PROGRESS")
+            return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "blocked", claim_block)
 
         # Live transmission logic (Only reachable when TEST_MODE is False and simulation_only is False and draft is approved)
         message = self.build_outreach_message(draft, recipient_email)

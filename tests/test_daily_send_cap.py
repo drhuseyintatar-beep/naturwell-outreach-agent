@@ -48,8 +48,9 @@ class TestDailySendCap(unittest.TestCase):
         settings = Settings(database_path=":memory:", test_mode=False, max_live_sends_per_day=cap)
         return ExecutionEligibilityEngine(self.repo, settings)
 
-    def add_intents(self, count: int, status: str, age: timedelta) -> None:
+    def add_intents(self, count: int, status: str, age: timedelta) -> list[str]:
         created = (self.now - age).isoformat()
+        ids = []
         for i in range(count):
             camp_id, rec_id = f"camp-{status}-{age}-{i}", f"rec-{status}-{age}-{i}"
             self.repo._write(
@@ -60,11 +61,14 @@ class TestDailySendCap(unittest.TestCase):
                 "INSERT INTO campaign_recipients (id, campaign_id, lead_id, email, company_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (rec_id, camp_id, self.lead_id, f"{rec_id}@example.de", "Cap Co", "queued", created, created),
             )
+            intent_id = str(uuid4())
+            ids.append(intent_id)
             self.repo.create_execution_intent(ExecutionIntent(
-                id=str(uuid4()), campaign_id=camp_id, recipient_id=rec_id, draft_id=self.draft_id,
+                id=intent_id, campaign_id=camp_id, recipient_id=rec_id, draft_id=self.draft_id,
                 approval_id=None, created_at=created, status=status, policy_version="v1",
                 eligibility_snapshot={}, simulation_only=status == "simulated", provider="smtp",
             ))
+        return ids
 
     def check(self, cap: int, simulation_only: bool = False):
         return self.engine(cap).check_rate_limits("new-camp", "new-rec", "new@example.de", simulation_only=simulation_only)
@@ -101,6 +105,22 @@ class TestDailySendCap(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "MAX_LIVE_SENDS_PER_DAY"}
         with patch.dict(os.environ, env, clear=True):
             self.assertEqual(Settings.from_environment().max_live_sends_per_day, 30)
+
+    def test_claim_rechecks_cap_under_lock(self):
+        # Two live sends for different recipients both passed the eligibility read
+        # with one slot left; only the first claim may win.
+        self.add_intents(2, "executed", timedelta(hours=3))
+        first, second = self.add_intents(2, "created", timedelta(minutes=1))
+        self.assertIsNone(self.repo.reserve_live_send(first, daily_cap=3))
+        self.assertEqual(self.repo.reserve_live_send(second, daily_cap=3), "DAILY_SEND_CAP_REACHED")
+        self.assertEqual(self.repo.get_execution_intent(first)["status"], "sending")
+        self.assertEqual(self.repo.get_execution_intent(second)["status"], "created")
+
+    def test_claim_without_cap_keeps_old_behaviour(self):
+        self.add_intents(5, "executed", timedelta(hours=3))
+        (intent_id,) = self.add_intents(1, "created", timedelta(minutes=1))
+        self.assertTrue(self.repo.claim_execution_intent_for_send(intent_id))
+        self.assertFalse(self.repo.claim_execution_intent_for_send(intent_id))
 
 
 if __name__ == "__main__":
