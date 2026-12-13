@@ -138,6 +138,9 @@ class Settings:
     require_human_approval: bool = True
     outreach_execution_enabled: bool = False
     outreach_send_kill_switch: bool = True
+    # Live e-mails allowed in any rolling 24 hours, across all campaigns (0 = none).
+    # Keeps a new sender domain below spam-filter thresholds while it warms up.
+    max_live_sends_per_day: int = 30
     hostinger_email: str = "info@naturwell.com.tr"
     hostinger_email_password: str = ""
     smtp_host: str = "smtp.hostinger.com"
@@ -303,6 +306,7 @@ class Settings:
             "require_human_approval": self.require_human_approval,
             "outreach_execution_enabled": self.outreach_execution_enabled,
             "outreach_send_kill_switch": self.outreach_send_kill_switch,
+            "max_live_sends_per_day": self.max_live_sends_per_day,
             "hostinger_email": self.hostinger_email,
             "smtp_host": self.smtp_host,
             "smtp_port": self.smtp_port,
@@ -369,6 +373,7 @@ class Settings:
             require_human_approval=_bool("REQUIRE_HUMAN_APPROVAL", True),
             outreach_execution_enabled=_bool("OUTREACH_EXECUTION_ENABLED", False),
             outreach_send_kill_switch=_bool("OUTREACH_SEND_KILL_SWITCH", True),
+            max_live_sends_per_day=max(0, int(os.getenv("MAX_LIVE_SENDS_PER_DAY", "30") or "30")),
             hostinger_email=os.getenv("HOSTINGER_EMAIL", "info@naturwell.com.tr"),
             hostinger_email_password=os.getenv("HOSTINGER_EMAIL_PASSWORD", ""),
             smtp_host=os.getenv("HOSTINGER_SMTP_HOST") or os.getenv("SMTP_HOST", "smtp.hostinger.com"),

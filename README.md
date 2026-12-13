@@ -13,6 +13,7 @@ An isolated, outbound-only B2B outreach backend for Naturwell Healthcare. It doe
 - Web scraper operations enforce pre-connection SSRF validation (re-checked on every redirect hop), `robots.txt` policy, payload size limits (1 MB), and connection timeouts. Connections are pinned: the HTTP client connects only to an address that was resolved and validated at connect time, so DNS rebinding cannot redirect a fetch to a private address.
 - Draft validation is fail-closed: new drafts start `pending`, any content edit resets them to `pending` and re-runs the hallucination guard, and live execution requires `passed`.
 - Audit identities (`approved_by`, `rejected_by`, editors) always come from the authenticated caller; an `actor` field in a request body is ignored.
+- Live sends are capped at `MAX_LIVE_SENDS_PER_DAY` (default 30) per rolling 24 hours across all campaigns; further sends are blocked with `DAILY_SEND_CAP_REACHED`. Simulations are not counted.
 - Live sends are claimed atomically per recipient (`sending` state under SQLite's write lock), so concurrent requests cannot send twice.
 - Every live mail carries an opt-out footer in its language and a `List-Unsubscribe` header (`mailto:` always; an HTTPS one-click link with `List-Unsubscribe-Post` when `PUBLIC_BASE_URL` and `UNSUBSCRIBE_SECRET` are set). `GET /unsubscribe` shows a confirmation; `POST /unsubscribe` adds the address to the suppression list. Opt-out replies by mail still need to be entered as suppressions by an operator.
 
