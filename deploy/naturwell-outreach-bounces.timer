@@ -1,0 +1,12 @@
+[Unit]
+Description=Process the Naturwell Outreach bounce mailbox every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+Persistent=true
+Unit=naturwell-outreach-bounces.service
+
+[Install]
+WantedBy=timers.target

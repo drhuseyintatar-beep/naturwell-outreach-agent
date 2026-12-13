@@ -16,6 +16,7 @@ An isolated, outbound-only B2B outreach backend for Naturwell Healthcare. It doe
 - Live sends are capped at `MAX_LIVE_SENDS_PER_DAY` (default 30) per rolling 24 hours across all campaigns; further sends are blocked with `DAILY_SEND_CAP_REACHED`. Simulations are not counted.
 - Live sends are claimed atomically per recipient (`sending` state under SQLite's write lock), so concurrent requests cannot send twice.
 - Every live mail carries an opt-out footer in its language and a `List-Unsubscribe` header (`mailto:` always; an HTTPS one-click link with `List-Unsubscribe-Post` when `PUBLIC_BASE_URL` and `UNSUBSCRIBE_SECRET` are set). `GET /unsubscribe` shows a confirmation; `POST /unsubscribe` adds the address to the suppression list. Opt-out replies by mail still need to be entered as suppressions by an operator.
+- Hard bounces: with `BOUNCE_EMAIL` set, live mails use that dedicated mailbox as envelope sender (Return-Path), and `python -m naturwell.bounces` (systemd timer, every 15 minutes) or `POST /ops/bounces/process` reads only its unread delivery-status reports over IMAPS and suppresses permanently failed (5.x.x) recipients this system had mailed. The main inbox is never read. `POST /smtp/verify` checks that the SMTP server accepts the bounce address as envelope sender; if it refuses, live sends fail with `BOUNCE_SENDER_REJECTED` instead of falling back.
 
 ## Architecture
 

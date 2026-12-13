@@ -15,6 +15,12 @@ The script installs packages, enables the firewall, installs the app, obtains th
 
 Live sending stays off (`OUTREACH_EXECUTION_ENABLED=false`, `OUTREACH_SEND_KILL_SWITCH=true`) and AI/search providers start disabled until API keys are added to `/opt/naturwell-outreach-agent/.env`.
 
+## Bounce mailbox (optional)
+1. In hPanel create a separate mailbox, e.g. `bounces@naturwell.com.tr` (not an alias of `info@`).
+2. Add `BOUNCE_EMAIL` and `BOUNCE_EMAIL_PASSWORD` to `/opt/naturwell-outreach-agent/.env`, then `sudo systemctl restart naturwell-outreach`.
+3. Call `POST /smtp/verify` (admin key): `bounce_sender: "ok"` means the SMTP server accepts it as envelope sender. If it says `rejected`, remove `BOUNCE_EMAIL` again; live sends would otherwise fail with `BOUNCE_SENDER_REJECTED`.
+4. `naturwell-outreach-bounces.timer` processes the mailbox every 15 minutes (`journalctl -u naturwell-outreach-bounces`). Only that mailbox is read; `info@` never is.
+
 ## Tek Komutla VPS Kurulumu (`sudo ./deploy/install_vps.sh`)
 
 ```bash

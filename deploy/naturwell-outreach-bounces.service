@@ -1,0 +1,19 @@
+[Unit]
+Description=Naturwell Outreach Agent bounce mailbox processing
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=naturwell
+Group=naturwell
+WorkingDirectory=/opt/naturwell-outreach-agent
+EnvironmentFile=/opt/naturwell-outreach-agent/.env
+# Exits 0 without doing anything while BOUNCE_EMAIL / BOUNCE_EMAIL_PASSWORD are unset.
+ExecStart=/opt/naturwell-outreach-agent/.venv/bin/python -m naturwell.bounces
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/naturwell-outreach

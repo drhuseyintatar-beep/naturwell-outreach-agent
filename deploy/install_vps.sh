@@ -100,9 +100,12 @@ echo "[4/7] Installing systemd service and hourly SQLite backup timer..."
 cp "${APP_DIR}/deploy/naturwell-outreach.service" "${SYSTEMD_DIR}/naturwell-outreach.service"
 cp "${APP_DIR}/deploy/naturwell-outreach-backup.service" "${SYSTEMD_DIR}/naturwell-outreach-backup.service"
 cp "${APP_DIR}/deploy/naturwell-outreach-backup.timer" "${SYSTEMD_DIR}/naturwell-outreach-backup.timer"
+cp "${APP_DIR}/deploy/naturwell-outreach-bounces.service" "${SYSTEMD_DIR}/naturwell-outreach-bounces.service"
+cp "${APP_DIR}/deploy/naturwell-outreach-bounces.timer" "${SYSTEMD_DIR}/naturwell-outreach-bounces.timer"
 systemctl daemon-reload
 systemctl enable --now naturwell-outreach.service
 systemctl enable --now naturwell-outreach-backup.timer
+systemctl enable --now naturwell-outreach-bounces.timer
 
 echo "[5/7] Configuring Nginx site..."
 # The full site config references the Let's Encrypt certificate, so nginx refuses
