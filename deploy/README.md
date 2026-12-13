@@ -6,8 +6,11 @@
 2. On the VPS as root:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/drhuseyintatar-beep/naturwell-outreach-agent/main/deploy/bootstrap_server.sh -o bootstrap_server.sh
-sudo DOMAIN=outreach.naturwellhealthcare.com bash bootstrap_server.sh
+sudo DOMAIN=outreach.naturwellhealthcare.com ADMIN_ALLOWED_IPS="<your static IP>" bash bootstrap_server.sh
 ```
+`ADMIN_ALLOWED_IPS` (space or comma separated IPs/CIDRs) limits the Control Center and the API to those addresses; `/unsubscribe` and `/health` stay public so recipients can opt out. Without it the installer warns and leaves the site open to any IP (API keys are still required). To change the list later, re-run `sudo ADMIN_ALLOWED_IPS="..." ./deploy/install_vps.sh`; it is written to `/etc/nginx/snippets/naturwell-outreach-allowlist.conf`.
+
+The `X-Actor-Role` style role headers only work in `TEST_MODE` for direct loopback requests outside production; anything through nginx needs an API key or signed token.
 The script installs packages, enables the firewall, installs the app, obtains the Let's Encrypt certificate (certbot asks for an e-mail and terms consent) and switches nginx to HTTPS. If DNS is not ready it stops after step 4; re-run it once the record resolves.
 
 Live sending stays off (`OUTREACH_EXECUTION_ENABLED=false`, `OUTREACH_SEND_KILL_SWITCH=true`) and AI/search providers start disabled until API keys are added to `/opt/naturwell-outreach-agent/.env`.
@@ -57,6 +60,8 @@ sudo cp deploy/nginx-naturwell-outreach-bootstrap.conf /etc/nginx/sites-availabl
 sudo ln -sf /etc/nginx/sites-available/naturwell-outreach /etc/nginx/sites-enabled/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot certonly --webroot -w /var/www/certbot -d outreach.naturwellhealthcare.com
+# The full config includes an operator IP allowlist snippet; it must exist (install_vps.sh writes it):
+printf 'allow 203.0.113.10;\ndeny all;\n' | sudo tee /etc/nginx/snippets/naturwell-outreach-allowlist.conf
 sudo cp deploy/nginx-naturwell-outreach.conf /etc/nginx/sites-available/naturwell-outreach
 sudo nginx -t && sudo systemctl reload nginx
 ```

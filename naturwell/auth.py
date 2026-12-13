@@ -8,7 +8,7 @@ import json
 import os
 from enum import Enum
 from typing import Any, Callable
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from .logging import logger
 
@@ -225,7 +225,33 @@ def authenticate_token(token: str) -> dict[str, str] | None:
     return None
 
 
+_LOOPBACK_CLIENT_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
+
+
+def _test_header_auth_refusal(request: Request | None) -> str | None:
+    """Return why role headers may not stand in for credentials, or None if they may.
+
+    Role headers are a local-development convenience only. They are refused when:
+    - ENVIRONMENT is production (even if TEST_MODE is left on to block sends);
+    - the request came through a reverse proxy (nginx always sets X-Forwarded-For
+      and X-Real-IP), so nothing reaching the public site can use them;
+    - the client is not on the loopback interface.
+    """
+    if os.getenv("ENVIRONMENT", "").strip().lower() in ("production", "prod"):
+        return "PRODUCTION_ENVIRONMENT"
+    if request is None:
+        return None
+    if any(request.headers.get(name) for name in _PROXY_HEADERS):
+        return "PROXIED_REQUEST"
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in _LOOPBACK_CLIENT_HOSTS and not client_host.startswith("127."):
+        return "NON_LOOPBACK_CLIENT"
+    return None
+
+
 def get_actor_identity(
+    request: Request,
     x_actor_name: str | None = Header(None, alias="X-Actor-Name"),
     x_actor_role: str | None = Header(None, alias="X-Actor-Role"),
     x_user: str | None = Header(None, alias="X-User"),
@@ -280,6 +306,20 @@ def get_actor_identity(
 
     is_test_mode = os.getenv("TEST_MODE", "true").strip().lower() in ("true", "1", "yes", "on")
     if not is_test_mode:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="UNAUTHORIZED: Authentication credentials required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    refusal = _test_header_auth_refusal(request)
+    if refusal is not None:
+        logger.warning(
+            event="auth_failed",
+            component="auth",
+            action="test_header_auth",
+            details={"reason": refusal},
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="UNAUTHORIZED: Authentication credentials required",

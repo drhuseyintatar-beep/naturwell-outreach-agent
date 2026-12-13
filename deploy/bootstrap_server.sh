@@ -5,7 +5,10 @@ set -euo pipefail
 #
 # Run as root on the new server:
 #   curl -fsSL https://raw.githubusercontent.com/drhuseyintatar-beep/naturwell-outreach-agent/main/deploy/bootstrap_server.sh -o bootstrap_server.sh
-#   sudo DOMAIN=outreach.naturwellhealthcare.com bash bootstrap_server.sh
+#   sudo DOMAIN=outreach.naturwellhealthcare.com ADMIN_ALLOWED_IPS="<your static IP>" bash bootstrap_server.sh
+#
+# ADMIN_ALLOWED_IPS (space or comma separated IPs/CIDRs) limits the Control Center
+# and API to those addresses; /unsubscribe and /health stay public.
 #
 # Steps: OS packages -> firewall/Fail2Ban -> app install (HTTP-only bootstrap
 # site) -> Let's Encrypt certificate (interactive: certbot asks for your e-mail
@@ -44,7 +47,7 @@ echo "[3/5] Firewall (22, 80, 443 only) and Fail2Ban..."
 bash "${SRC_DIR}/deploy/setup_firewall_and_fail2ban.sh"
 
 echo "[4/5] Installing the application..."
-DOMAIN="${DOMAIN}" bash "${SRC_DIR}/deploy/install_vps.sh"
+DOMAIN="${DOMAIN}" ADMIN_ALLOWED_IPS="${ADMIN_ALLOWED_IPS:-}" bash "${SRC_DIR}/deploy/install_vps.sh"
 
 echo "[5/5] TLS certificate..."
 if [[ -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]]; then
@@ -62,7 +65,7 @@ else
     exit 2
   fi
   certbot certonly --webroot -w /var/www/certbot -d "${DOMAIN}"
-  DOMAIN="${DOMAIN}" bash "${SRC_DIR}/deploy/install_vps.sh"
+  DOMAIN="${DOMAIN}" ADMIN_ALLOWED_IPS="${ADMIN_ALLOWED_IPS:-}" bash "${SRC_DIR}/deploy/install_vps.sh"
 fi
 
 echo
