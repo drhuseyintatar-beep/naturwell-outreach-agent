@@ -143,6 +143,12 @@ class Settings:
     max_live_sends_per_day: int = 30
     hostinger_email: str = "info@naturwell.com.tr"
     hostinger_email_password: str = ""
+    # Dedicated bounce mailbox: used as the SMTP envelope sender (Return-Path)
+    # so DSNs land there, and read over IMAPS by naturwell.bounces. Empty = off.
+    bounce_email: str = ""
+    bounce_email_password: str = ""
+    bounce_imap_host: str = "imap.hostinger.com"
+    bounce_imap_port: int = 993
     smtp_host: str = "smtp.hostinger.com"
     smtp_port: int = 465
     email_from_name: str = "Naturwell Healthcare"
@@ -308,6 +314,8 @@ class Settings:
             "outreach_send_kill_switch": self.outreach_send_kill_switch,
             "max_live_sends_per_day": self.max_live_sends_per_day,
             "hostinger_email": self.hostinger_email,
+            "bounce_email": self.bounce_email,
+            "bounce_processing_configured": bool(self.bounce_email and self.bounce_email_password),
             "smtp_host": self.smtp_host,
             "smtp_port": self.smtp_port,
             "email_from_name": self.email_from_name,
@@ -376,6 +384,10 @@ class Settings:
             max_live_sends_per_day=max(0, int(os.getenv("MAX_LIVE_SENDS_PER_DAY", "30") or "30")),
             hostinger_email=os.getenv("HOSTINGER_EMAIL", "info@naturwell.com.tr"),
             hostinger_email_password=os.getenv("HOSTINGER_EMAIL_PASSWORD", ""),
+            bounce_email=os.getenv("BOUNCE_EMAIL", "").strip(),
+            bounce_email_password=os.getenv("BOUNCE_EMAIL_PASSWORD", ""),
+            bounce_imap_host=os.getenv("BOUNCE_IMAP_HOST", "imap.hostinger.com").strip(),
+            bounce_imap_port=int(os.getenv("BOUNCE_IMAP_PORT", "993") or "993"),
             smtp_host=os.getenv("HOSTINGER_SMTP_HOST") or os.getenv("SMTP_HOST", "smtp.hostinger.com"),
             smtp_port=int(os.getenv("HOSTINGER_SMTP_PORT") or os.getenv("SMTP_PORT", "465")),
             email_from_name=os.getenv("EMAIL_FROM_NAME", "Naturwell Healthcare"),

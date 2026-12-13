@@ -20,6 +20,7 @@ from .ai_providers import (
     get_ai_outreach_provider,
 )
 from .ai_validation import validate_generated_draft
+from .bounces import process_bounce_mailbox
 from .auth import AuthorizationService, Permission, Role, get_actor_identity, require_permission
 from .config import Settings
 from .discovery import (
@@ -3040,6 +3041,14 @@ def verify_smtp_endpoint(
     actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
 ) -> dict[str, Any]:
     return mailer.verify_smtp()
+
+
+@app.post("/ops/bounces/process")
+def process_bounces_endpoint(
+    actor_info: dict[str, str] = Depends(require_permission(Permission.SYSTEM_ADMIN)),
+) -> dict[str, Any]:
+    """Read the dedicated bounce mailbox once and suppress hard-bounced recipients."""
+    return process_bounce_mailbox(settings, repo)
 
 
 @app.post("/smtp/send-internal-test")

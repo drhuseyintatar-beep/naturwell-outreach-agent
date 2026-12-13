@@ -806,9 +806,16 @@ class OutboundMailer:
                 context=ssl.create_default_context(),
             ) as smtp:
                 smtp.login(self.settings.hostinger_email, self.settings.hostinger_email_password)
-                smtp.send_message(message)
+                # With a bounce mailbox configured it is the envelope sender
+                # (Return-Path), so DSNs go there instead of the main inbox.
+                smtp.send_message(message, from_addr=self.settings.bounce_email or None)
             self.repo.update_execution_intent_status(intent_id, status="executed", executed_at=now())
             return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "sent")
+        except smtplib.SMTPSenderRefused:
+            # The SMTP server does not accept BOUNCE_EMAIL as envelope sender for
+            # this login. Never fall back silently: fail and let the operator fix it.
+            self.repo.update_execution_intent_status(intent_id, status="failed", error_code="BOUNCE_SENDER_REJECTED")
+            return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "failed", "BOUNCE_SENDER_REJECTED")
         except (OSError, smtplib.SMTPException):
             self.repo.update_execution_intent_status(intent_id, status="failed", error_code="SMTP_SEND_FAILED")
             return self.repo.log_send(draft_id, lead["id"], recipient_email, mode, "failed", "SMTP_SEND_FAILED")
@@ -924,6 +931,15 @@ class OutboundMailer:
                         return result
                     smtp.login(self.settings.hostinger_email, self.settings.hostinger_email_password)
                     result["authentication"] = "ok"
+                    if self.settings.bounce_email:
+                        # Ask the server whether it accepts the bounce mailbox as
+                        # envelope sender for this login; RSET sends nothing.
+                        code, _ = smtp.mail(self.settings.bounce_email)
+                        smtp.rset()
+                        result["bounce_sender"] = "ok" if code == 250 else "rejected"
+                        if code != 250:
+                            result.update(status="failed", error_code="BOUNCE_SENDER_REJECTED")
+                            return result
             result["status"] = "verified" if authenticate else "diagnostic_complete"
             return result
         except BaseException as error:
