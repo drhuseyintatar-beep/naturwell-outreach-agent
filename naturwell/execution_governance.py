@@ -271,6 +271,17 @@ class ExecutionEligibilityEngine:
             if campaign_count >= 10:
                 return True, "CAMPAIGN_RATE_LIMIT_EXCEEDED"
 
+            # 4. Daily live-send cap: live e-mails in the last rolling 24 hours,
+            # across all campaigns. Simulations never count and are never capped.
+            if not simulation_only:
+                daily_cap = int(getattr(self.settings, "max_live_sends_per_day", 30))
+                cursor.execute(
+                    f"SELECT COUNT(*) as cnt FROM execution_intents WHERE status IN ({counted}) AND created_at >= ?",
+                    (cooldown_ts,)
+                )
+                if cursor.fetchone()["cnt"] >= daily_cap:
+                    return True, "DAILY_SEND_CAP_REACHED"
+
         finally:
             cursor.close()
 
