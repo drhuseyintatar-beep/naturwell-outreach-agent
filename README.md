@@ -30,7 +30,8 @@ naturwell/
   persistence/    Repository mixins by domain: leads, discovery, discovery_runs, outreach, execution, operations, send_log
   services.py     Language detection, deterministic scoring, drafting, approval-safe SMTP
   schemas.py      Pydantic API request and response models
-  api.py          FastAPI REST API routes
+  api.py          FastAPI app: shared state, middleware, error handlers; includes the routers
+  routes/         API routes by area: health, ops, pilots, orchestration, leads, discovery, compliance, outreach, execution
   static/         Control Center UI (index.html, app.js, styles.css)
 tests/            Python unit and API tests (tests/integration needs real provider keys)
 src/control-center/  Typed TypeScript API client, checked by test/*.test.ts
