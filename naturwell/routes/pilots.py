@@ -9,7 +9,6 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from ..ai_providers import (
     AIGenerationRequest,
-    OUTREACH_PROMPT_VERSION,
 )
 from ..auth import Permission, require_permission
 from ..discovery import (
@@ -549,7 +548,7 @@ def ops_ai_pilot_real(
         lead_id=draft["lead_id"],
         provider=gen_result.provider,
         model=gen_result.model,
-        prompt_version=OUTREACH_PROMPT_VERSION,
+        prompt_version=gen_result.prompt_version,
         subject_variants=gen_result.subject_variants,
         body_text=gen_result.body_text,
         personalization_context=gen_result.personalization_context,
