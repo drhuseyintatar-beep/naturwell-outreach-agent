@@ -2,6 +2,21 @@
 
 Bu sürüm notu, `naturwell-outreach-agent` (`agent/final-production-backup`) dalında gerçekleştirilen `B1`–`B9` denetim bulgularının ve `R1`–`R7` güvenlik/çalışabilirlik sertleştirmeleri ile Hostinger VPS `deploy/` üretim paketinin kapsamlı özetidir.
 
+## [Unreleased / Claude AI Provider]
+
+### Added
+- **Claude bağlantısı:** `AI_PROVIDER=anthropic` artık Anthropic Messages API'yi kullanan `AnthropicAIProvider` ile çalışır (varsayılan model `claude-haiku-5-5`). Eksik, kesilmiş veya reddedilmiş yanıtlar taslağa dönüşmez; uydurma bilgi denetimi her zaman çalışır.
+- **E-posta komutu v2 (yalnızca Claude):** Naturwell hakkında söylenebilecek bilgiler, en fazla 120 kelime, tek soru ve sabit imza. OpenAI ve mock v1 ile devam eder.
+
+### Security
+- `AI_PROVIDER=anthropic` iken `AI_API_URL` boşsa Claude anahtarı OpenAI adresine gönderiliyordu. Anahtar artık yalnızca `https://api.anthropic.com` adresine gider; OpenAI bağlantısı da `sk-ant-` ile başlayan anahtarları reddeder.
+
+### Fixed
+- `/ops/ai/pilot/real` kayıtları sabit `v1` yerine gerçekten kullanılan komut sürümünü yazar.
+
+### Tests
+- `tests/test_anthropic_provider.py`.
+
 ## [Unreleased / Rebinding, Double-Send and Opt-Out]
 
 ### Security

@@ -27,6 +27,41 @@ Your goal is to generate personalized, polite, and professional B2B outreach ema
 CRITICAL SAFETY RULE: You must ONLY use facts present in the provided VERIFIED EVIDENCE.
 You must NEVER invent person names, company details, bed counts, success percentages, certifications, ISO accreditations, or partnership agreements."""
 
+# v2: used by the Claude adapter. Tells the model what it may say about Naturwell, so
+# drafts introduce the company without inventing services. Keep NATURWELL FACTS true:
+# the model treats them as verified.
+CLAUDE_PROMPT_VERSION = "v2"
+
+CLAUDE_SYSTEM_INSTRUCTIONS = """You write first-contact B2B emails on behalf of Naturwell Healthcare to international healthcare and medical travel companies.
+
+NATURWELL FACTS (the only things you may say about Naturwell):
+- Naturwell Healthcare is based in Bursa, Türkiye.
+- It was founded and is managed by a specialist physician.
+- It is looking for international B2B partners interested in treatment options in Türkiye.
+
+RULES
+- About the recipient, use only verified_facts. If a fact is not there, leave it out.
+- Never invent or imply names, numbers, success rates, certifications, licences, awards, hospital names, existing partnerships, or services Naturwell offers.
+- Write in the language given in "language", in natural business style, formal address.
+- If contact_name is null, use a neutral formal greeting.
+- Structure: one sentence on why you are writing to this company, one or two sentences on Naturwell that mention Türkiye, one closing question proposing a no-obligation 20-minute introductory call. Ask only that one question.
+- body_text is at most 120 words including greeting and signature. No bullet points, no marketing superlatives.
+- Subject lines are at most 60 characters.
+- End body_text with a formal closing, then exactly these two lines:
+Naturwell Healthcare
+info@naturwell.com.tr
+
+Return only valid JSON with double quotes: {"subject_variants": ["...", "...", "..."], "body_text": "..."}"""
+
+ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_API_HOST = "api.anthropic.com"
+ANTHROPIC_API_VERSION = "2023-06-01"
+ANTHROPIC_KEY_PREFIX = "sk-ant-"
+ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5"
+# Claude 5.5 models think by default and thinking counts towards max_tokens, so the
+# general AI_MAX_OUTPUT_TOKENS default (1000) would cut answers off mid-JSON.
+ANTHROPIC_MIN_OUTPUT_TOKENS = 4000
+
 
 @dataclass(frozen=True)
 class AIGenerationRequest:
@@ -253,6 +288,14 @@ class OpenAICompatibleAIProvider(AIOutreachProvider):
         )
 
     def generate_outreach(self, request: AIGenerationRequest) -> AIGenerationResult:
+        if self.api_key.strip().startswith(ANTHROPIC_KEY_PREFIX):
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_NOT_CONFIGURED,
+                message="NATURWELL_AI_API_KEY is a Claude key but AI_PROVIDER is openai. Set AI_PROVIDER=anthropic.",
+                status_code=500,
+                retryable=False,
+            )
+
         lead = request.lead
         company_name = _get_field(lead, "company_name", "Partner").strip()
         contact_name = _get_field(lead, "contact_name")
@@ -396,6 +439,209 @@ class OpenAICompatibleAIProvider(AIOutreachProvider):
         )
 
 
+class AnthropicAIProvider(AIOutreachProvider):
+    """
+    Claude adapter for the Anthropic Messages API.
+    The API key is only ever sent to api.anthropic.com over HTTPS.
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        api_url: str = ANTHROPIC_API_URL,
+        model_name: str = ANTHROPIC_DEFAULT_MODEL,
+        timeout: float = 15.0,
+        max_output_tokens: int = ANTHROPIC_MIN_OUTPUT_TOKENS,
+        transport: Callable[[str, dict[str, str], bytes, float], tuple[int, bytes]] | None = None,
+    ):
+        self.api_key = api_key
+        self.api_url = api_url or ANTHROPIC_API_URL
+        self.model_name = model_name
+        self.timeout = timeout
+        self.max_output_tokens = max(max_output_tokens, ANTHROPIC_MIN_OUTPUT_TOKENS)
+        self.transport = transport
+
+    def _configuration_error(self) -> str | None:
+        if not self.api_key or not self.api_key.strip():
+            return "NATURWELL_AI_API_KEY is not configured."
+        try:
+            parsed = urllib.parse.urlsplit(self.api_url)
+            trusted = parsed.scheme == "https" and parsed.netloc.lower() == ANTHROPIC_API_HOST
+        except ValueError:
+            trusted = False
+        if not trusted:
+            return "AI_API_URL does not point to the Claude API. Leave AI_API_URL empty when AI_PROVIDER is anthropic."
+        if not self.model_name.startswith("claude-"):
+            return f"AI_MODEL is not a Claude model. Use {ANTHROPIC_DEFAULT_MODEL} when AI_PROVIDER is anthropic."
+        return None
+
+    def health(self) -> ProviderHealth:
+        is_configured = self._configuration_error() is None
+        return ProviderHealth(
+            provider="anthropic",
+            category="ai",
+            enabled=True,
+            configured=is_configured,
+            available=is_configured,
+            state="healthy" if is_configured else "failed",
+            circuit_state="CLOSED",
+        )
+
+    def _post(self, payload: dict[str, Any]) -> bytes:
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": self.api_key.strip(),
+            "anthropic-version": ANTHROPIC_API_VERSION,
+        }
+        body_bytes = json.dumps(payload).encode("utf-8")
+
+        if self.transport:
+            status_code, resp_bytes = self.transport(self.api_url, headers, body_bytes, self.timeout)
+        else:
+            req = urllib.request.Request(self.api_url, data=body_bytes, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    status_code = resp.status
+                    resp_bytes = resp.read()
+            except urllib.error.HTTPError as he:
+                status_code = he.code
+                resp_bytes = he.read()
+            except (urllib.error.URLError, TimeoutError) as ue:
+                timed_out = isinstance(ue, TimeoutError) or isinstance(getattr(ue, "reason", None), TimeoutError)
+                raise ProviderException(
+                    code=ProviderErrorCode.PROVIDER_TIMEOUT if timed_out else ProviderErrorCode.PROVIDER_UNAVAILABLE,
+                    message="Claude API did not answer in time." if timed_out else "Network error contacting the Claude API.",
+                    status_code=504 if timed_out else 502,
+                    retryable=True,
+                )
+
+        if status_code == 200:
+            return resp_bytes
+        if status_code in (401, 403):
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_AUTH_FAILED,
+                message="Claude API authentication failed. Please verify NATURWELL_AI_API_KEY.",
+                status_code=401,
+                retryable=False,
+            )
+        if status_code == 429:
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_RATE_LIMITED,
+                message="Claude API rate limit or monthly spend cap reached.",
+                status_code=429,
+                retryable=True,
+            )
+        if status_code >= 500:
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_UNAVAILABLE,
+                message=f"Claude API service error (HTTP {status_code}).",
+                status_code=502,
+                retryable=True,
+            )
+        hint = " Check credit balance and spend limits in the Claude Console." if status_code in (400, 402) else ""
+        raise ProviderException(
+            code=ProviderErrorCode.PROVIDER_INVALID_RESPONSE,
+            message=f"Claude API rejected the request (HTTP {status_code}).{hint}",
+            status_code=502,
+            retryable=False,
+        )
+
+    @staticmethod
+    def _parse_reply(resp_bytes: bytes) -> tuple[list[str], str]:
+        """Return (subject_variants, body_text); anything incomplete raises instead of becoming a draft."""
+        try:
+            data = json.loads(resp_bytes.decode("utf-8"))
+            if data["stop_reason"] != "end_turn":
+                raise ValueError(f"stopped with {data['stop_reason']}")
+            # Thinking blocks come before the text blocks and are not part of the answer.
+            text = "".join(block["text"] for block in data["content"] if block["type"] == "text")
+            parsed = json.loads(text[text.index("{") : text.rindex("}") + 1])
+            subjects, body = parsed["subject_variants"], parsed["body_text"]
+            if not isinstance(subjects, list) or not subjects or not all(isinstance(s, str) and s.strip() for s in subjects):
+                raise ValueError("subject_variants is empty or not a list of texts")
+            if not isinstance(body, str) or not body.strip():
+                raise ValueError("body_text is empty")
+        except (ValueError, KeyError, TypeError, AttributeError) as err:
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_INVALID_RESPONSE,
+                message=f"Claude API returned an unusable answer: {err}",
+                status_code=502,
+                retryable=False,
+            )
+        return [s.strip() for s in subjects], body.strip()
+
+    def generate_outreach(self, request: AIGenerationRequest) -> AIGenerationResult:
+        config_error = self._configuration_error()
+        if config_error:
+            raise ProviderException(
+                code=ProviderErrorCode.PROVIDER_NOT_CONFIGURED,
+                message=config_error,
+                status_code=500,
+                retryable=False,
+            )
+
+        lead = request.lead
+        contact_name = _get_field(lead, "contact_name")
+        sector = _get_field(lead, "sector", "Healthcare").strip()
+        market = _get_field(lead, "market", "DE").strip()
+        language = (request.preferred_language or "de").lower().strip()
+        evidence_list = request.verified_evidence
+        evidence_excerpts = [ev.excerpt.strip() for ev in evidence_list if ev.excerpt]
+
+        prompt_user = {
+            "company_name": _get_field(lead, "company_name", "Partner").strip(),
+            "contact_name": contact_name.strip() if contact_name else None,
+            "market": market,
+            "sector": sector,
+            "language": language,
+            "verified_facts": evidence_excerpts,
+            "search_context": request.search_context,
+            "instruction": "Respond in JSON format: {'subject_variants': ['s1', 's2', 's3'], 'body_text': '...'}",
+        }
+        # No temperature/top_p: Claude 5.5 models answer HTTP 400 to non-default values.
+        resp_bytes = self._post(
+            {
+                "model": self.model_name,
+                "max_tokens": self.max_output_tokens,
+                "system": CLAUDE_SYSTEM_INSTRUCTIONS,
+                "messages": [{"role": "user", "content": json.dumps(prompt_user, ensure_ascii=False)}],
+            }
+        )
+        subject_variants, body_text = self._parse_reply(resp_bytes)
+
+        # Deterministic Validator Guard MUST ALWAYS Run
+        val_res = validate_generated_draft(
+            subject=subject_variants[0],
+            body_text=body_text,
+            verified_evidence=evidence_list,
+            lead=lead,
+            campaign=request.campaign,
+        )
+
+        return AIGenerationResult(
+            provider="anthropic",
+            model=self.model_name,
+            prompt_version=CLAUDE_PROMPT_VERSION,
+            subject_variants=subject_variants,
+            body_text=body_text,
+            personalization_context={
+                "VERIFIED_FACTS": evidence_excerpts,
+                "SEARCH_CONTEXT": request.search_context or f"Targeted {market} healthcare partner query",
+                "QUALIFICATION_RATIONALE": request.qualification_rationale,
+                "GENERATED_INFERENCE": f"Generated via {self.model_name}",
+                "sector": sector,
+                "market": market,
+                "language": language,
+                "prompt_version": CLAUDE_PROMPT_VERSION,
+            },
+            evidence_references=[ev.source_url.strip() for ev in evidence_list if ev.source_url],
+            confidence_score=val_res.confidence_score,
+            validation_result=val_res,
+            status="success" if val_res.is_valid else "needs_review",
+            error_message="Validation issues detected in generated copy" if not val_res.is_valid else None,
+        )
+
+
 def register_standard_ai_providers(settings: Settings) -> None:
     """Register built-in mock and external AI providers in the centralized registry."""
     if not registry.get_ai_provider("mock"):
@@ -411,11 +657,14 @@ def register_standard_ai_providers(settings: Settings) -> None:
         )
         registry.register_ai_provider("openai", openai_provider)
     if not registry.get_ai_provider("anthropic"):
-        anthropic_provider = OpenAICompatibleAIProvider(
+        # AI_MODEL defaults to the mock model's name; treat that as "not chosen".
+        model_unset = settings.ai_model in ("", Settings.ai_model)
+        anthropic_provider = AnthropicAIProvider(
             api_key=settings.ai_api_key,
             api_url=settings.ai_api_url,
-            model_name=settings.ai_model,
+            model_name=ANTHROPIC_DEFAULT_MODEL if model_unset else settings.ai_model,
             timeout=settings.ai_provider_timeout,
+            max_output_tokens=settings.ai_max_output_tokens,
         )
         registry.register_ai_provider("anthropic", anthropic_provider)
 
